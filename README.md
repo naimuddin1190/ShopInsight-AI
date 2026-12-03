@@ -1,0 +1,29 @@
+# ShopInsight AI
+
+> দোকানের কথা, বাজারের তথ্য
+
+An AI-powered market research platform for Bangladesh. It interviews shopkeepers by **voice or text** in Bangla, English or Banglish, turns the conversation into validated structured data, and runs it through an ETL pipeline into a star schema and a bilingual dashboard.
+
+**Status: planning. No application code exists yet.** Everything below is a design awaiting approval.
+
+## বাংলায় সংক্ষেপে
+
+AI দোকানদারের সাথে বাংলায় কথা বলে একটা একটা করে প্রশ্ন করবে। উত্তর লেখা হয়ে স্ক্রিনে আসবে, ভুল থাকলে ঠিক করা যাবে। মূল উত্তর আলাদা রাখা হবে। সেখান থেকে দাম, পণ্য, বিক্রি ইত্যাদি বের করে যাচাই করা হবে, তারপর ETL পাইপলাইন দিয়ে warehouse এ যাবে এবং ড্যাশবোর্ডে দেখা যাবে।
+
+## Plan documents
+
+| Document | Covers (master prompt section 20 item) |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | Summary, architecture, stack, cost, frontend, backend, dashboard, folders (1-7, 16, 18) |
+| [docs/interview-engine.md](docs/interview-engine.md) | Interview engine, language, voice (8-10) |
+| [docs/database.md](docs/database.md) | ER diagram, tables (11-12) |
+| [docs/data-pipeline.md](docs/data-pipeline.md) | Warehouse, ETL (13-14) |
+| [docs/api.md](docs/api.md) | REST endpoints (15) |
+| [docs/security-and-testing.md](docs/security-and-testing.md) | Security, privacy, testing (17, 19) |
+| [docs/roadmap.md](docs/roadmap.md) | Roadmap, risks, open decisions (20-21) |
+
+## Planned stack
+
+Next.js, TypeScript, Tailwind, shadcn/ui, Recharts, next-intl · FastAPI, Pydantic, SQLAlchemy, Alembic · PostgreSQL · Gemini API behind a provider-independent layer · Whisper (STT), edge-tts (TTS) · Pandas, Prefect.
+
+Setup, run and test instructions will be added as each part is built and tested.

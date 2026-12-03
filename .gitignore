@@ -1,0 +1,48 @@
+# secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# node / next
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# research data and audio never go to git
+/data/
+/storage/
+/backups/
+*.wav
+*.webm
+*.mp3
+*.ogg
+*.dump
+
+# models
+/models/
+*.bin
+*.safetensors
+
+# tools
+.prefect/
+.claude/settings.local.json
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+*.log
