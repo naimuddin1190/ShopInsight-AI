@@ -1,4 +1,4 @@
-export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
+export const API = "/api/v1";
 
 export type Msg = { id: string; role: "ai" | "user"; text: string };
 export type Value = {
@@ -29,6 +29,7 @@ export async function call<T>(path: string, body?: unknown): Promise<T> {
   const r = await fetch(API + path, body === undefined ? { cache: "no-store" } : {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   });
+  if (r.status === 401) window.dispatchEvent(new Event("login-required"));
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
 }

@@ -4,6 +4,7 @@ import { NextIntlClientProvider, useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { Gate } from "./gate";
 import bn from "@/locales/bn.json";
 import en from "@/locales/en.json";
 
@@ -19,7 +20,7 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : bn} timeZone="Asia/Dhaka">
       <Header />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">{children}</main>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6"><Gate>{children}</Gate></main>
     </NextIntlClientProvider>
   );
 }
@@ -39,6 +40,7 @@ function Header() {
           <div className="text-xs text-muted">{t("tagline")}</div>
         </div>
         <nav className="flex gap-1">{link("/", t("interview"))}{link("/dashboard", t("dashboard"))}</nav>
+        <button className="btn-ghost" onClick={() => { void fetch("/api/v1/auth/logout", { method: "POST" }).finally(() => window.dispatchEvent(new Event("login-required"))); }}>{t("logout")}</button>
         <button onClick={() => setLocale(locale === "bn" ? "en" : "bn")} className="btn-ghost">{t("switch")}</button>
       </div>
     </header>

@@ -1,20 +1,26 @@
 from __future__ import annotations
 
 import os
+import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from dotenv import load_dotenv
 from sqlalchemy import (JSON, Boolean, Float, ForeignKey, String, Text, UniqueConstraint,
                         create_engine, event)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 ROOT = Path(__file__).resolve().parents[2]
+load_dotenv(ROOT / ".env")
 DATA = ROOT / "data"
 DATA.mkdir(exist_ok=True)
 # SQLite is the demo database; PostgreSQL is the planned one.
 URL = os.getenv("DATABASE_URL") or f"sqlite:///{(DATA / 'shopinsight.db').as_posix()}"
-engine = create_engine(URL, connect_args={"check_same_thread": False} if URL.startswith("sqlite") else {})
+URL = re.sub(r"^postgres(ql)?://", "postgresql+psycopg://", URL)
+if os.getenv("RENDER") and URL.startswith("sqlite"):
+    raise RuntimeError("DATABASE_URL must point to PostgreSQL on a hosted server")
+engine = create_engine(URL, pool_pre_ping=True, connect_args={"check_same_thread": False} if URL.startswith("sqlite") else {})
 
 
 @event.listens_for(engine, "connect")

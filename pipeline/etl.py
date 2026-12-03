@@ -7,9 +7,10 @@ Raw tables are read only. Run: python -m pipeline.etl
 from __future__ import annotations
 
 import json
+import threading
 
 import pandas as pd
-from sqlalchemy import delete, select, text
+from sqlalchemy import Float, Integer, Text, delete, inspect, select
 
 from backend.app import catalog as c
 from backend.app.db import EtlRun, Extraction, Interview, ReviewItem, Session, SlotState, engine, init_db, now
@@ -38,7 +39,17 @@ def shop_key(iv: Interview) -> str:
     return f"{iv.district}:{iv.shop_name.strip().lower()}"
 
 
+NUMERIC = {"customers_min", "customers_max", "sales_min", "sales_max", "years", "price_min", "price_max", "price_mid"}
+INTEGER = {"day", "month", "year", "is_sample", "is_estimated", "answered_slots", "total_slots", "response_count"}
+_lock = threading.Lock()
+
+
 def run() -> dict:
+    with _lock:
+        return _locked_run()
+
+
+def _locked_run() -> dict:
     init_db()
     with Session() as s:
         r = EtlRun(status="running", steps=[])
@@ -179,7 +190,8 @@ def _run() -> list[dict]:
         s.commit()
     with engine.begin() as conn:
         for t in TABLES:
-            pd.DataFrame(out[t], columns=COLS[t]).to_sql(t, conn, if_exists="replace", index=False)
+            pd.DataFrame(out[t], columns=COLS[t]).to_sql(t, conn, if_exists="replace", index=False,
+                                                     dtype={x: Float() if x in NUMERIC else Integer() if x in INTEGER else Text() for x in COLS[t]})
     step("load", n, n)
     return steps
 
@@ -206,13 +218,8 @@ def clear_sample() -> None:
 
 def ensure_tables() -> None:
     init_db()
-    with engine.connect() as conn:
-        try:
-            conn.execute(text("select 1 from fact_interview"))
-            return
-        except Exception:
-            pass
-    run()
+    if not inspect(engine).has_table("fact_market_response"):
+        run()
 
 
 if __name__ == "__main__":

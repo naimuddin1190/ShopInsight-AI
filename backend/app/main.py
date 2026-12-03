@@ -7,14 +7,10 @@ import os
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from dotenv import load_dotenv
-
-from .db import DATA, ROOT, Extraction, EtlRun, Interview, Message, ReviewItem, Session, engine
-
-load_dotenv(ROOT / ".env")
+from .db import DATA, Extraction, EtlRun, Interview, Message, ReviewItem, Session, engine
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
@@ -22,6 +18,7 @@ from sqlalchemy import func, select, text
 
 from pipeline import etl
 
+from . import auth
 from . import catalog as c
 from . import engine as eng
 
@@ -32,11 +29,19 @@ async def lifespan(_):
     yield
 
 
-app = FastAPI(title="ShopInsight AI (demo)", version="0.1", lifespan=lifespan)
-# Demo has no login: bind to localhost only.
+app = FastAPI(title="ShopInsight AI (demo)", version="0.2", lifespan=lifespan,
+              **({"docs_url": None, "redoc_url": None, "openapi_url": None} if auth.HOSTED else {}))
+app.include_router(auth.router)
+# Every data route goes on this router, so none can be left unprotected.
+api = APIRouter(dependencies=[Depends(auth.require)])
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
                    allow_methods=["GET", "POST"], allow_headers=["content-type"])
 P = "/api/v1"
+
+
+@app.get(P + "/health")
+def health():
+    return {"ok": True}
 
 
 class StartIn(BaseModel):
@@ -76,13 +81,13 @@ def get_iv(s, iid: str) -> Interview:
     return iv
 
 
-@app.get(P + "/meta")
+@api.get(P + "/meta")
 def meta():
     return {"ai_configured": bool(os.getenv("GEMINI_API_KEY")),
             "districts": [{"key": k, "bn": v[0], "en": v[1]} for k, v in c.DISTRICTS.items()]}
 
 
-@app.post(P + "/interviews", status_code=201)
+@api.post(P + "/interviews", status_code=201)
 def create(body: StartIn):
     if body.district not in c.DISTRICTS:
         raise HTTPException(422, "unknown_district")
@@ -94,7 +99,7 @@ def create(body: StartIn):
         return view(s, iv)
 
 
-@app.get(P + "/interviews")
+@api.get(P + "/interviews")
 def list_interviews(include_sample: bool = False):
     with Session() as s:
         q = select(Interview).order_by(Interview.started_at.desc()).limit(200)
@@ -104,7 +109,7 @@ def list_interviews(include_sample: bool = False):
                  "started_at": i.started_at, "is_sample": i.is_sample} for i in s.scalars(q)]
 
 
-@app.get(P + "/interviews/{iid}")
+@api.get(P + "/interviews/{iid}")
 def detail(iid: str):
     with Session() as s:
         d = view(s, get_iv(s, iid))
@@ -114,7 +119,7 @@ def detail(iid: str):
         return d
 
 
-@app.post(P + "/interviews/{iid}/turns")
+@api.post(P + "/interviews/{iid}/turns")
 def turn(iid: str, body: TurnIn):
     with Session() as s:
         iv = get_iv(s, iid)
@@ -144,7 +149,7 @@ def _process(s, iv, msg, status):
     return view(s, iv, degraded)
 
 
-@app.get(P + "/interviews/{iid}/messages/{mid}/audio")
+@api.get(P + "/interviews/{iid}/messages/{mid}/audio")
 async def audio(iid: str, mid: str):
     with Session() as s:
         m = s.get(Message, mid)
@@ -175,7 +180,7 @@ def q(sql: str, **kw) -> list[dict]:
     return df.astype(object).where(df.notna(), None).to_dict("records")
 
 
-@app.get(P + "/analytics")
+@api.get(P + "/analytics")
 def analytics(include_sample: bool = False):
     f = {"smp": 1 if include_sample else 0}
     w = "is_sample <= :smp"
@@ -204,7 +209,7 @@ def analytics(include_sample: bool = False):
     return {"overview": {"interviews": len(ivs), "completed": sum(i.status == "completed" for i in ivs),
                          "open": sum(i.status in ("consent", "asking") for i in ivs),
                          "declined": sum(i.status == "declined" for i in ivs), "shops": fi["shops"],
-                         "locations": fi["locations"], "completeness": fi["completeness"], "review": len(pending)},
+                         "locations": fi["locations"], "completeness": None if fi["completeness"] is None else float(fi["completeness"]), "review": len(pending)},
             "popular": responses("popular"), "rising": responses("rising"), "scarce": responses("scarce"),
             "payments": responses("payment"), "challenges": responses("challenge"), "credit": responses("credit"),
             "districts": q(f"select location_key as key, count(distinct shop_key) as shops from fact_interview where {w} "
@@ -214,19 +219,19 @@ def analytics(include_sample: bool = False):
                        for k, v in cat.items()}}
 
 
-@app.get(P + "/etl/runs")
+@api.get(P + "/etl/runs")
 def runs():
     with Session() as s:
         return [{"id": r.id, "status": r.status, "steps": r.steps, "error": r.error, "started_at": r.started_at}
                 for r in s.scalars(select(EtlRun).order_by(EtlRun.started_at.desc()).limit(10))]
 
 
-@app.post(P + "/etl/trigger")
+@api.post(P + "/etl/trigger")
 def trigger():
     return etl.run()
 
 
-@app.get(P + "/review-items")
+@api.get(P + "/review-items")
 def review(include_sample: bool = False):
     with Session() as s:
         stmt = select(ReviewItem, Interview).join(Interview, Interview.id == ReviewItem.interview_id).where(ReviewItem.decision.is_(None))
@@ -236,7 +241,7 @@ def review(include_sample: bool = False):
                  "is_sample": i.is_sample} for r, i in s.execute(stmt)]
 
 
-@app.post(P + "/review-items/{rid}/decision")
+@api.post(P + "/review-items/{rid}/decision")
 def decision(rid: str, body: DecisionIn):
     if not etl.decide(rid, body.decision):
         raise HTTPException(404, "not_found")
@@ -244,7 +249,7 @@ def decision(rid: str, body: DecisionIn):
     return {"ok": True}
 
 
-@app.get(P + "/reports/prices.csv")
+@api.get(P + "/reports/prices.csv")
 def prices_csv(include_sample: bool = False):
     rows = q("select f.date_key, l.district_en, p.name_en, p.name_bn, f.price_type, f.unit, f.price_min, f.price_max, "
              "f.is_estimated, f.is_sample from fact_product_price f join dim_product p using(product_key) "
@@ -255,3 +260,6 @@ def prices_csv(include_sample: bool = False):
     wr.writerows(rows)
     return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"content-disposition": "attachment; filename=shopinsight-prices.csv"})
+
+
+app.include_router(api)

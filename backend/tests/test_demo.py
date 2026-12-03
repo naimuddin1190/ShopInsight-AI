@@ -1,9 +1,4 @@
-import os
-import tempfile
 import uuid
-
-os.environ["DATABASE_URL"] = f"sqlite:///{tempfile.mkdtemp()}/t.db".replace("\\", "/")
-os.environ["GEMINI_API_KEY"] = ""
 
 import pandas as pd
 import pytest

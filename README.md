@@ -4,7 +4,7 @@
 
 An AI-powered market research platform for Bangladesh. It interviews shopkeepers by **voice or text** in Bangla, English or Banglish, turns the conversation into validated structured data, and runs it through an ETL pipeline into a star schema and a bilingual dashboard.
 
-**Status: demo slice on this branch; the full plan below is in progress.
+**Status: working demo. The full plan below is in progress.**
 
 ## বাংলায় সংক্ষেপে
 
@@ -28,13 +28,13 @@ Next.js, TypeScript, Tailwind, shadcn/ui, Recharts, next-intl · FastAPI, Pydant
 
 Setup, run and test instructions will be added as each part is built and tested.
 
-## Demo (branch `demo`)
+## Demo
 
-A localhost-only slice without login: text and browser-voice interview, rule-based or Gemini extraction, ETL to a star schema, bilingual dashboard. It uses SQLite and browser speech recognition instead of the planned PostgreSQL and Whisper. Prefect is not included yet.
+Text and browser-voice interview, rule-based or Gemini extraction, ETL to a star schema, bilingual dashboard. It uses browser speech recognition instead of the planned Whisper, SQLite locally and PostgreSQL online. Online it needs one admin password; multiple roles are not built yet. Prefect is not included yet.
 
 ```powershell
 python -m venv .venv            # Python 3.12
-.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m pip install -r requirements-dev.txt
 npm --prefix frontend install
 npm --prefix frontend run build
 .venv\Scripts\python -m pipeline.seed   # optional, clearly labelled SAMPLE data
@@ -46,3 +46,11 @@ Open http://localhost:3000. Tests: `.venv\Scripts\python -m pytest backend`.
 For Gemini, copy `.env.example` to `.env`, set `GEMINI_API_KEY`, and restart. Never commit `.env`.
 
 Known limits: spoken Bangla accuracy and the Gemini path are not yet tested with a real microphone or key. Number words cover common values only.
+
+## Deploy (free tiers)
+
+1. **Neon**: create a project and copy the connection string.
+2. **Render**: New > Blueprint, choose this repository (`render.yaml`). Fill `DATABASE_URL`, `ADMIN_PASSWORD` (12+ characters) and optionally `GEMINI_API_KEY`. Copy the service URL.
+3. **Vercel**: set Root Directory to `frontend`, Framework Preset to Next.js, add `BACKEND_URL` with the Render URL, and redeploy.
+
+Render free sleeps after 15 minutes idle, so the first request can take about a minute.
