@@ -110,7 +110,7 @@ The answer is committed **before** the LLM is called, so an AI failure cannot lo
 |---|---|---|---|
 | Frontend | Next.js 16, TypeScript, Tailwind 4, shadcn/ui | Streamlit | Full control of mic UX, Bangla type and dashboard. Streamlit is faster but weaker for voice. |
 | i18n | next-intl | i18next | Built for the App Router, typed message keys. |
-| Charts | Recharts | Plotly | Light React components, theme control. |
+| Charts | HTML and CSS bars | Recharts, Plotly | Same font as the page, no extra library, prints reliably. |
 | Backend | FastAPI, Pydantic v2, SQLAlchemy 2, Alembic | Django | Typed validation and OpenAPI by default. |
 | Database | PostgreSQL in WSL2 Docker | Neon, Supabase, SQLite | Data stays local. Neon is the fallback if Docker is a problem. Supabase free pauses after a week of low activity. |
 | LLM | Gemini 3.5 Flash-Lite | Flash, local LLM | Flash is reported at only 20 requests/day free. A useful local LLM does not fit 8 GB RAM. |
@@ -119,7 +119,7 @@ The answer is committed **before** the LLM is called, so an AI failure cannot lo
 | ETL | Pandas + SQL, Prefect 3 | Airflow, cron | Prefect runs as normal Python. Airflow is heavy on 8 GB. |
 | PDF | Browser print from a report page | WeasyPrint, ReportLab | The browser shapes Bangla conjuncts, and it adds no dependency. |
 
-Analytics stays in Next.js + Recharts. A second Streamlit/Plotly app would duplicate work.
+Analytics stays in Next.js. A second Streamlit/Plotly app would duplicate work.
 
 ## 5. Cost and free tiers
 
