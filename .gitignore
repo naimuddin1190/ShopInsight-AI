@@ -28,6 +28,7 @@ next-env.d.ts
 /storage/
 /backups/
 *.wav
+!backend/app/voice/*.wav
 *.webm
 *.mp3
 *.ogg

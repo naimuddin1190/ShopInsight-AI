@@ -21,6 +21,7 @@ from pipeline import etl
 from . import auth
 from . import catalog as c
 from . import engine as eng
+from . import voice as voice_clips
 
 
 @asynccontextmanager
@@ -157,6 +158,8 @@ async def audio(iid: str, mid: str):
             raise HTTPException(404, "not_found")
         t = m.text
     bn = any("ঀ" <= ch <= "৿" for ch in t)
+    if recorded := voice_clips.render(t):
+        return Response(recorded, media_type="audio/wav", headers={"Cache-Control": "private, max-age=86400"})
     voice = "bn-BD-NabanitaNeural" if bn else "en-US-JennyNeural"
     folder = DATA / "tts"
     folder.mkdir(exist_ok=True)

@@ -117,18 +117,25 @@ def find_unit(text: str) -> str | None:
     return None
 
 
+GENITIVE = {"rice": "চালের", "lentil": "ডালের", "oil": "তেলের", "sugar": "চিনির", "flour": "আটার", "salt": "লবণের",
+            "onion": "পেঁয়াজের", "potato": "আলুর", "egg": "ডিমের", "milk": "দুধের", "biscuit": "বিস্কুটের",
+            "tea": "চায়ের", "soap": "সাবানের"}
+
+
 def slots_for(values: dict[str, dict | None]) -> list[tuple[str, str, str, str]]:
     """Ordered slots for this interview; product slots depend on earlier answers."""
     slots = list(BASE_SLOTS)
     for p in ((values.get("top_products") or {}).get("items") or [])[:MAX_PRODUCTS]:
         bn, en, _ = PRODUCTS[p]
         ubn, uen = unit_for(p)
-        slots.append((f"{p}.variety", "text", f"{bn} এর মধ্যে কোন ধরন বা ব্র্যান্ড সবচেয়ে বেশি চলে?",
+        ubn = ubn.split(" (")[0]
+        slots.append((f"{p}.variety", "text", f"{GENITIVE[p]} মধ্যে কোন ধরন বা ব্র্যান্ড সবচেয়ে বেশি চলে?",
                       f"Which type or brand of {en.lower()} sells the most?"))
         v = ((values.get(f"{p}.variety") or {}).get("text") or "").strip()
-        nbn, nen = (f"{v} {bn}", f"{v} {en.lower()}") if v and len(v) <= 30 else (bn, en.lower())
-        slots.append((f"{p}.selling", "price", f"{nbn} এখন প্রতি {ubn} কত টাকায় বিক্রি করছেন?",
+        # Bangla questions are fixed sentences, so a recorded voice can say them.
+        nen = f"{v} {en.lower()}" if v and len(v) <= 30 else en.lower()
+        slots.append((f"{p}.selling", "price", f"{bn} এখন প্রতি {ubn} কত টাকায় বিক্রি করছেন?",
                       f"What is your selling price for {nen} per {uen}?"))
-        slots.append((f"{p}.purchase", "price", f"আর {nbn} প্রতি {ubn} কত টাকায় কিনছেন?",
+        slots.append((f"{p}.purchase", "price", f"আর {bn} প্রতি {ubn} কত টাকায় কিনছেন?",
                       f"And what do you pay for {nen} per {uen}?"))
     return slots + END_SLOTS
