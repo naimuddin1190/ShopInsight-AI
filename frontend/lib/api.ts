@@ -33,8 +33,9 @@ export type Account = { id: string; name: string; email: string; created_at: str
 
 /** The HTTP status, or "network", is the message. */
 export async function call<T>(path: string, body?: unknown): Promise<T> {
-  const ask = () => fetch(API + path, body === undefined ? { cache: "no-store" } : {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  const signal = () => AbortSignal.timeout(45_000); // never wait forever
+  const ask = () => fetch(API + path, body === undefined ? { cache: "no-store", signal: signal() } : {
+    method: "POST", signal: signal(), headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   });
   let r = await ask().catch(() => null);
   // Reads, turns and tokens are safe to repeat once when the connection drops.
