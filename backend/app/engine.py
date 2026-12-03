@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from . import catalog as c
 from .db import Consent, Extraction, Interview, Message, SlotState, now
 from .extraction import extract, rule_value, yesno
+from .live import off_script
 from .normalize import detect_language
 
 T = {
@@ -120,8 +121,14 @@ def process(s, iv: Interview, msg: Message, answer_status: str) -> bool:
         return False
 
     open_slots = [x for k, x in slots.items() if k not in st or st[k].status not in RESOLVED]
-    res, degraded = extract(slot, open_slots, msg.text, iv.reply_language, iv.allow_ai)
+    res, degraded = extract(slot, open_slots, msg.text, iv.reply_language, iv.allow_ai, live=msg.input_mode == "live")
     got = False
+    asked = s.scalar(select(Message).where(Message.interview_id == iv.id, Message.role == "ai", Message.seq < msg.seq)
+                     .order_by(Message.seq.desc()).limit(1))
+    if msg.input_mode == "live" and off_script(qtext(slot, iv.reply_language), asked.stt_draft):
+        for f in res.facts:  # an answer to another question must wait for a person
+            f.status = "needs_review"
+            f.warnings = [*f.warnings, "off_script_question"]
     for f in res.facts:
         s.add(Extraction(interview_id=iv.id, message_id=msg.id, slot=f.slot, value=f.value, quote=f.quote,
                          confidence=f.confidence, status=f.status, warnings=f.warnings, provider=res.provider))

@@ -47,7 +47,7 @@ export default function Page() {
     setBusy(false);
   }
 
-  if (session) return <Chat key={session.iv.id} initial={session.iv} voice={session.voice} aiConfigured={!!meta?.ai_configured} onNew={() => { localStorage.removeItem("interview"); setSession(null); setSaved(null); }} />;
+  if (session) return <Chat key={session.iv.id} initial={session.iv} voice={session.voice} aiConfigured={!!meta?.ai_configured} liveModel={!!meta?.live} onNew={() => { localStorage.removeItem("interview"); setSession(null); setSaved(null); }} />;
 
   const check = (k: "is_adult" | "allow_voice" | "allow_ai", label: string, Icon: typeof Mic, disabled = false) => (
     <label className={`flex items-start gap-3 rounded-2xl border p-4 text-sm transition ${disabled ? "border-line opacity-60" : f[k] ? "border-brand bg-brand-soft/60" : "border-line hover:border-brand/40"}`}>

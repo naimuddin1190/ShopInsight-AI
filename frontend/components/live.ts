@@ -37,8 +37,8 @@ export function command(text: string): "repeat" | "pause" | "skipped" | "unknown
  * the answer is sent, and the next question is spoken. The microphone is closed while the AI speaks
  * so it cannot hear itself. Every step bumps `gen`, so a late callback from an old step does nothing.
  */
-export function useLive({ iv, live, lang, sound, send, onProblem }: {
-  iv: Interview; live: boolean; lang: string; sound: boolean;
+export function useLive({ iv, enabled, live, lang, sound, send, onProblem }: {
+  iv: Interview; enabled: boolean; live: boolean; lang: string; sound: boolean;
   send: (a: Spoken) => Promise<Interview | null>; onProblem: (key: string | null) => void;
 }) {
   const [phase, setPhase] = useState<Phase>("paused");
@@ -183,11 +183,12 @@ export function useLive({ iv, live, lang, sound, send, onProblem }: {
 
   // First question; leaving the page or hiding the tab always closes the microphone.
   useEffect(() => {
+    if (!enabled) return;
     const start = setTimeout(() => void speak(now.current.iv), 0);
     const hide = () => { if (document.hidden) pause(); };
     document.addEventListener("visibilitychange", hide);
     return () => { clearTimeout(start); document.removeEventListener("visibilitychange", hide); halt(); };
-  }, [speak, pause, halt]);
+  }, [enabled, speak, pause, halt]);
 
   /** The big circle: interrupt, finish the answer now, or resume. */
   const tap = () => {

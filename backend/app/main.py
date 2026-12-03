@@ -3,11 +3,12 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import logging
 import os
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from .db import DATA, Extraction, EtlRun, Interview, Message, ReviewItem, Session, engine
+from .db import DATA, Consent, Extraction, EtlRun, Interview, Message, ReviewItem, Session, engine
 
 import pandas as pd
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
@@ -21,7 +22,10 @@ from pipeline import etl
 from . import auth
 from . import catalog as c
 from . import engine as eng
+from . import live
 from . import voice as voice_clips
+
+log = logging.getLogger("api")
 
 
 @asynccontextmanager
@@ -58,7 +62,8 @@ class TurnIn(BaseModel):
     client_turn_id: str = Field(min_length=8, max_length=64)
     text: str = Field(default="", max_length=1000)
     stt_draft: str | None = Field(default=None, max_length=1000)
-    input_mode: Literal["text", "voice"] = "text"
+    spoken: str | None = Field(default=None, max_length=2000)  # what the live AI actually said
+    input_mode: Literal["text", "voice", "live"] = "text"
     answer_status: Literal["answered", "unknown", "not_applicable", "skipped", "refused"] = "answered"
 
 
@@ -84,7 +89,7 @@ def get_iv(s, iid: str) -> Interview:
 
 @api.get(P + "/meta")
 def meta():
-    return {"ai_configured": bool(os.getenv("GEMINI_API_KEY")),
+    return {"ai_configured": bool(os.getenv("GEMINI_API_KEY")), "live": live.available(),
             "districts": [{"key": k, "bn": v[0], "en": v[1]} for k, v in c.DISTRICTS.items()]}
 
 
@@ -137,6 +142,9 @@ def turn(iid: str, body: TurnIn):
         txt = body.text.strip()
         if body.answer_status == "answered" and not txt:
             raise HTTPException(422, "empty_answer")
+        if body.spoken:
+            asked = s.scalar(select(Message).where(Message.interview_id == iid, Message.role == "ai").order_by(Message.seq.desc()).limit(1))
+            asked.stt_draft, asked.input_mode = body.spoken.strip(), "live"  # the planned text stays as it was
         msg = eng.save_answer(s, iv, txt, body.client_turn_id, body.input_mode, body.stt_draft, body.answer_status)
         s.commit()  # raw answer is safe before any AI call
         return _process(s, iv, msg, body.answer_status)
@@ -148,6 +156,26 @@ def _process(s, iv, msg, status):
     if iv.status == "completed":
         etl.run()
     return view(s, iv, degraded)
+
+
+@api.post(P + "/interviews/{iid}/live-token")
+def live_token(iid: str):
+    with Session() as s:
+        iv = get_iv(s, iid)
+        if not live.available():
+            raise HTTPException(503, "live_unavailable")
+        stt = s.scalar(select(Consent).where(Consent.interview_id == iid, Consent.kind == "cloud_stt"))
+        if not iv.allow_ai or not (stt and stt.granted):
+            raise HTTPException(403, "consent_required")
+        if iv.status not in ("consent", "asking"):
+            raise HTTPException(409, "interview_closed")
+        msgs = list(s.scalars(select(Message).where(Message.interview_id == iid).order_by(Message.seq)))
+        question, first, lang = next(m.text for m in reversed(msgs) if m.role == "ai"), iv.status == "consent", iv.reply_language
+    try:
+        return {"token": live.create_token(question, first, lang), "model": live.model()}
+    except Exception as e:
+        log.warning("live token failed: %s", type(e).__name__)
+        raise HTTPException(503, "live_unavailable")
 
 
 @api.get(P + "/interviews/{iid}/messages/{mid}/audio")

@@ -164,7 +164,7 @@ Question asked: {q}
 <answer>{a}</answer>"""
 
 
-def extract_gemini(slot, open_slots, answer: str, lang: str) -> Result:
+def extract_gemini(slot, open_slots, answer: str, lang: str, timeout: int = 12_000) -> Result:
     from google import genai
     from google.genai import types
 
@@ -172,7 +172,7 @@ def extract_gemini(slot, open_slots, answer: str, lang: str) -> Result:
     kinds = {k: kd for k, kd, _, _ in open_slots}
     kinds[slot[0]] = slot[1]
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"],
-                          http_options=types.HttpOptions(timeout=12_000))
+                          http_options=types.HttpOptions(timeout=timeout))
     resp = client.models.generate_content(
         model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
         contents=PROMPT.format(
@@ -216,12 +216,16 @@ def extract_gemini(slot, open_slots, answer: str, lang: str) -> Result:
     return Result(list(facts.values()), "gemini", fu or None)
 
 
-def extract(slot, open_slots, answer: str, lang: str, allow_ai: bool) -> tuple[Result, bool]:
-    """Returns (result, ai_degraded)."""
+def extract(slot, open_slots, answer: str, lang: str, allow_ai: bool, live: bool = False) -> tuple[Result, bool]:
+    """Returns (result, ai_degraded). A live conversation cannot wait, so clear typed answers skip the LLM there."""
     if not allow_ai or not os.getenv("GEMINI_API_KEY"):
         return extract_rules(slot, answer), False
+    if live and slot[1] != "text":
+        quick = extract_rules(slot, answer)
+        if quick.facts and all(f.status == "accepted" for f in quick.facts):
+            return quick, False
     try:
-        res = extract_gemini(slot, open_slots, answer, lang)
+        res = extract_gemini(slot, open_slots, answer, lang, 6_000 if live else 12_000)
     except Exception as e:  # provider failure must not stop the interview
         log.warning("gemini failed: %s", type(e).__name__)
         return extract_rules(slot, answer), True

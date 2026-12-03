@@ -5,17 +5,21 @@ import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { call, type Analytics, type Extraction, type Interview } from "@/lib/api";
+import { useGemini } from "./gemini";
 import { useLive, type Phase, type Spoken } from "./live";
 import { useFmt } from "./shell";
 
+// The service sometimes transcribes a word in another script; show the planned text then.
+const clean = (s?: string | null) => (s && /^[ঀ-৿।॥‌‍ -~“”‘’–—৳]+$/.test(s) ? s : "");
 const HINT = { speaking: "hSpeaking", listening: "hListening", thinking: "hThinking", paused: "hPaused" } as const;
 
-export function Chat({ initial, voice, aiConfigured, onNew }: { initial: Interview; voice: boolean; aiConfigured: boolean; onNew: () => void }) {
+export function Chat({ initial, voice, aiConfigured, liveModel, onNew }: { initial: Interview; voice: boolean; aiConfigured: boolean; liveModel: boolean; onNew: () => void }) {
   const t = useTranslations("chat");
   const ta = useTranslations("app");
   const { n } = useFmt();
   const [iv, setIv] = useState(initial);
   const [text, setText] = useState("");
+  const [gemini, setGemini] = useState(voice && liveModel && initial.allow_ai);
   const [typing, setTyping] = useState(!voice);
   const [busy, setBusy] = useState(false);
   const [sound, setSound] = useState(true);
@@ -27,18 +31,18 @@ export function Chat({ initial, voice, aiConfigured, onNew }: { initial: Intervi
   const open = iv.status === "consent" || iv.status === "asking";
 
   /** Saves one answer. A resend of the same answer reuses its turn id, so it is never stored twice. */
-  async function post({ text: words, status }: Spoken, mode: "voice" | "text"): Promise<Interview | null> {
+  async function post({ text: words, status }: Spoken, mode: "voice" | "text" | "live", spoken?: string): Promise<Interview | null> {
     const key = `${last?.id}|${status}|${words}`;
     if (pending.current?.key !== key) pending.current = { id: crypto.randomUUID(), key };
     setBusy(true);
     try {
       const next = await call<Interview>(`/interviews/${iv.id}/turns`, {
         client_turn_id: pending.current.id, text: words, answer_status: status,
-        stt_draft: mode === "voice" ? words : null, input_mode: mode,
+        stt_draft: mode === "text" ? null : words, input_mode: mode, spoken: spoken || null,
       });
       pending.current = null;
       setIv(next); setText("");
-      setNotice(next.ai_degraded ? t("degraded") : null);
+      setNotice(next.ai_degraded && mode !== "live" ? t("degraded") : null);
       return next;
     } catch {
       setNotice(ta("error"));
@@ -47,18 +51,28 @@ export function Chat({ initial, voice, aiConfigured, onNew }: { initial: Intervi
     } finally { setBusy(false); }
   }
 
-  const live = useLive({
-    iv, live: voice && !typing, lang, sound,
+  const classic = useLive({
+    iv, enabled: !gemini, live: voice && !typing, lang, sound,
     send: (a) => post(a, "voice"),
     onProblem: (k) => setNotice(k && t(k as "micDenied")),
   });
+
+  const talk = useGemini({
+    iv, enabled: gemini,
+    send: (a) => post(a, "live", a.spoken),
+    onProblem: (k) => setNotice(k && t(k as "micDenied")),
+    onFail: () => { setGemini(false); setNotice(t("liveFail")); }, // the fixed-question mode takes over
+  });
+  const live = gemini
+    ? { phase: talk.phase, caption: talk.caption, tap: talk.tap, pause: talk.pause, listen: () => void talk.start(), speak: async () => { if (!typing) await talk.start(); } }
+    : classic;
 
   async function sendTyped(status = "answered") {
     const words = status === "answered" ? text.trim() : "";
     if (busy || (status === "answered" && !words)) return;
     live.pause();
     const next = await post({ text: words, status }, "text");
-    if (next) void live.speak(next);
+    if (next && (!gemini || next.status === "asking" || next.status === "consent")) void live.speak(next);
   }
 
   useEffect(() => { window.scrollTo({ top: 0 }); }, []);
@@ -83,16 +97,16 @@ export function Chat({ initial, voice, aiConfigured, onNew }: { initial: Intervi
     <div className="grid gap-5 lg:h-[calc(100dvh-9rem)] lg:min-h-[640px] lg:grid-cols-[7fr_5fr]">
       <section className="night flex min-h-[580px] flex-col rounded-3xl p-5 text-white sm:p-8">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="mr-auto min-w-0"><div className="truncate font-display text-lg font-bold leading-snug">{iv.shop_name}</div><div className="text-xs text-emerald-50/70">{iv.allow_ai && aiConfigured ? t("ai") : t("rules")}</div></div>
-          {voice && <select className="btn-night [&>option]:text-ink" aria-label={t("micLang")} value={lang} onChange={(e) => { live.pause(); setLang(e.target.value); }}><option value="bn-BD">বাংলা</option><option value="en-US">English</option></select>}
-          <button className="btn-night !px-3" aria-pressed={sound} aria-label={sound ? t("mute") : t("unmute")} title={sound ? t("mute") : t("unmute")} onClick={() => { if (sound && live.phase === "speaking") { if (voice && !typing) live.listen(); else live.pause(); } setSound(!sound); }}>{sound ? <Volume2 className="size-5" /> : <VolumeX className="size-5" />}</button>
+          <div className="mr-auto min-w-0"><div className="truncate font-display text-lg font-bold leading-snug">{iv.shop_name}</div><div className="text-xs text-emerald-50/70">{gemini ? t("geminiLive") : iv.allow_ai && aiConfigured ? t("ai") : t("rules")}</div></div>
+          {voice && !gemini && <select className="btn-night [&>option]:text-ink" aria-label={t("micLang")} value={lang} onChange={(e) => { live.pause(); setLang(e.target.value); }}><option value="bn-BD">বাংলা</option><option value="en-US">English</option></select>}
+          <button className="btn-night !px-3" hidden={gemini} aria-pressed={sound} aria-label={sound ? t("mute") : t("unmute")} title={sound ? t("mute") : t("unmute")} onClick={() => { if (sound && live.phase === "speaking") { if (voice && !typing) live.listen(); else live.pause(); } setSound(!sound); }}>{sound ? <Volume2 className="size-5" /> : <VolumeX className="size-5" />}</button>
         </div>
 
         <div className="flex flex-1 flex-col items-center justify-center gap-6 py-6 text-center">
-          <p key={last?.id} className="max-w-xl animate-rise font-display text-xl font-semibold leading-relaxed sm:text-2xl">{last?.text}</p>
+          <p key={last?.id} className="max-w-xl animate-rise font-display text-xl font-semibold leading-relaxed sm:text-2xl">{(gemini && clean(talk.words)) || last?.text}</p>
           <Orb phase={live.phase} label={t(HINT[live.phase])} onTap={live.tap} disabled={busy || (!voice && live.phase !== "speaking" && live.phase !== "paused")} />
           <div aria-live="polite"><div data-phase={live.phase} className="text-lg font-semibold text-emerald-200">{typing && live.phase === "paused" ? t("type") : t(live.phase)}</div>
-            <div className="text-sm text-emerald-50/70">{voice ? (typing && live.phase === "paused" ? "" : t(HINT[live.phase])) : t("noVoice")}</div></div>
+            <div className="text-sm text-emerald-50/70">{voice ? (typing && live.phase === "paused" ? "" : t(gemini && live.phase === "listening" ? "hLive" : HINT[live.phase])) : t("noVoice")}</div></div>
           <div className="grid min-h-16 w-full max-w-xl place-items-center">{live.caption && <div className="w-full animate-rise rounded-2xl bg-white/10 px-5 py-3 text-lg">{live.caption}</div>}</div>
         </div>
 
@@ -102,7 +116,7 @@ export function Chat({ initial, voice, aiConfigured, onNew }: { initial: Intervi
           <button className="btn shrink-0 !bg-emerald-400 !text-night" aria-label={t("send")} disabled={busy || !text.trim()}>{busy ? <LoaderCircle className="size-5 animate-spin" /> : <Send className="size-5" />}</button>
         </form>}
         <div className="flex flex-wrap justify-center gap-2">
-          {voice && !typing && live.phase === "listening" && live.caption && <button className="btn-night" onClick={live.listen}><RotateCcw className="size-4" />{t("redo")}</button>}
+          {voice && !typing && !gemini && live.phase === "listening" && live.caption && <button className="btn-night" onClick={live.listen}><RotateCcw className="size-4" />{t("redo")}</button>}
           {voice && !typing && live.phase !== "thinking" && <button className="btn-night" onClick={() => (live.phase === "paused" ? live.tap() : live.pause())}>{live.phase === "paused" ? <><Play className="size-4" />{t("resume")}</> : <><Pause className="size-4" />{t("pause")}</>}</button>}
           {voice && <button className="btn-night" disabled={busy} onClick={() => { setTyping(!typing); if (typing) live.listen(); else live.pause(); }}>{typing ? <><AudioLines className="size-4" />{t("closeType")}</> : <><Keyboard className="size-4" />{t("type")}</>}</button>}
           {iv.status === "asking" && <Quick disabled={busy} onPick={(k) => void sendTyped(k)} />}
@@ -118,7 +132,7 @@ export function Chat({ initial, voice, aiConfigured, onNew }: { initial: Intervi
           {iv.messages.map((m) => (
             <div key={m.id} className={`flex animate-rise flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
               <span className="mb-1 px-1 text-xs text-muted">{m.role === "user" ? t("you") : "AI"}</span>
-              <div className={`max-w-[88%] rounded-3xl px-4 py-2.5 ${m.role === "user" ? "rounded-tr-md bg-brand text-white" : "rounded-tl-md bg-canvas"}`}>{m.text || "—"}</div>
+              <div className={`max-w-[88%] rounded-3xl px-4 py-2.5 ${m.role === "user" ? "rounded-tr-md bg-brand text-white" : "rounded-tl-md bg-canvas"}`}>{(m.role === "ai" && clean(m.stt_draft)) || m.text || "—"}</div>
             </div>
           ))}
         </div>
