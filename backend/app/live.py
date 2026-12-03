@@ -73,7 +73,12 @@ def voice_name(voice: str | None) -> str:
 def instruction(question: str, first: bool, lang: str) -> str:
     start = (f'say this consent request word for word: "{question}"' if first
              else f'it is continuing. Briefly say you are continuing and ask: "{question}"')
-    return RULES.format(lang="simple English" if lang == "en" else "natural Bangladeshi Bangla (bn-BD, not Kolkata style)", start=start)
+    bangla = "natural Bangladeshi Bangla (bn-BD, not Kolkata style)"
+    speak = (f"the language of the latest \"ask\" text: {bangla} when it is Bangla, simple English when it is English. "
+             "The shopkeeper may switch between the two at any time" if lang == "auto"
+             else "only simple English, even if they answer in Bangla" if lang == "en"
+             else f"only {bangla}, even if they answer in English")
+    return RULES.format(lang=speak, start=start)
 
 
 def create_token(question: str, first: bool, lang: str, voice: str | None = "female") -> str:

@@ -152,3 +152,28 @@ def test_review_flow(client):
 def test_too_small_numbers_need_review(slot, txt, ok):
     f = extract_rules(c.BASE_SLOTS[slot], txt).facts[0]
     assert (f.status == "accepted") is ok
+
+
+def test_language_choice(client):
+    last = lambda r: r.json()["messages"][-1]["text"]
+    en = start(client, language_mode="en")
+    assert client.get(f"{P}/interviews/{en}").json()["messages"][0]["text"].startswith("Hello")
+    say(client, en, "yes")
+    assert last(say(client, en, "মুদি দোকান")).endswith("How many years have you run this shop?")  # stays English
+    bn = start(client, language_mode="bn")
+    say(client, bn, "yes")
+    assert last(say(client, bn, "grocery shop")).endswith("কত বছর ধরে এই দোকান চালাচ্ছেন?")  # stays Bangla
+    both = start(client, language_mode="auto")
+    assert "Bangla or English" in client.get(f"{P}/interviews/{both}").json()["messages"][0]["text"]
+    say(client, both, "yes")
+    assert last(say(client, both, "It is a grocery shop")).endswith("How many years have you run this shop?")
+    assert last(say(client, both, "১০ বছর")).endswith("প্রতিদিন আনুমানিক কতজন কাস্টমার আসে?")
+    assert "বিক্রি" in last(say(client, both, "100"))  # a bare number does not change the language
+
+
+def test_switching_language_is_not_off_script(client):
+    iid = start(client, language_mode="auto")
+    say(client, iid, "জি")
+    client.post(f"{P}/interviews/{iid}/turns", json={"client_turn_id": "lang-turn-1", "text": "It is a grocery shop", "input_mode": "live",
+                                                     "spoken": "আচ্ছা, আপনার দোকানটি কী ধরনের?"})
+    assert client.get(f"{P}/interviews/{iid}").json()["extractions"][-1]["status"] == "accepted"

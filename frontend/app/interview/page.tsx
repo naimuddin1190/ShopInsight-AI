@@ -21,7 +21,8 @@ function Resume({ id }: { id: string }) {
   return data ? <Chat initial={data} voice={data.mode === "voice"} aiConfigured={meta.ai_configured} liveModel={meta.live} /> : <Loading error={error} retry={reload} />;
 }
 
-type Step = "mode" | "voice" | "shop" | "consent";
+type Lang = "bn" | "en" | "auto";
+type Step = "mode" | "lang" | "voice" | "shop" | "consent";
 
 function Wizard() {
   const t = useTranslations("wizard");
@@ -30,11 +31,11 @@ function Wizard() {
   const { locale, n } = useFmt();
   const router = useRouter();
   const [step, setStep] = useState<Step>("mode");
-  const [f, setF] = useState({ mode: null as Mode | null, voice: "female" as Voice, shop_name: "", district: "dhaka", language_mode: "auto", is_adult: false, allow_voice: false, allow_ai: false });
+  const [f, setF] = useState({ mode: null as Mode | null, voice: "female" as Voice, shop_name: "", district: "dhaka", language_mode: null as Lang | null, is_adult: false, allow_voice: false, allow_ai: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (x: Partial<typeof f>) => setF((old) => ({ ...old, ...x }));
-  const steps: Step[] = f.mode === "text" ? ["mode", "shop", "consent"] : ["mode", "voice", "shop", "consent"];
+  const steps: Step[] = f.mode === "text" ? ["mode", "lang", "shop", "consent"] : ["mode", "lang", "voice", "shop", "consent"];
   const at = steps.indexOf(step);
   useEffect(() => { window.scrollTo({ top: 0 }); }, [step]);
 
@@ -46,7 +47,7 @@ function Wizard() {
     } catch (e) { setError((e as Error).message === "429" ? t("limit") : ta("error")); setBusy(false); }
   }
 
-  const titles = { mode: [t("modeTitle"), t("modeSub")], voice: [t("voiceTitle"), t("voicePick")], shop: [t("shopTitle"), t("shopSub")], consent: [t("consentTitle"), t("consentSub")] } as const;
+  const titles = { lang: [t("langTitle"), t("langSub")], mode: [t("modeTitle"), t("modeSub")], voice: [t("voiceTitle"), t("voicePick")], shop: [t("shopTitle"), t("shopSub")], consent: [t("consentTitle"), t("consentSub")] } as const;
   const ready = step === "voice" || (step === "shop" && !!f.shop_name.trim()) || (step === "consent" && f.is_adult && (f.mode === "text" || f.allow_voice));
   const check = (k: "is_adult" | "allow_voice" | "allow_ai", label: string, sub: string, Icon: typeof Mic, required: boolean, disabled = false) => (
     <label className={`flex items-start gap-3 rounded-2xl border p-4 transition sm:gap-4 sm:p-5 ${disabled ? "border-line opacity-60" : f[k] ? "border-brand bg-brand-soft/60" : "border-line hover:border-brand/40"}`}>
@@ -67,9 +68,15 @@ function Wizard() {
         <p className="mb-6 mt-1 text-muted">{titles[step][1]}</p>
 
         {step === "mode" && <div className="grid gap-4 sm:grid-cols-2">{([["voice", AudioLines], ["text", Keyboard]] as const).map(([m, Icon]) => (
-          <button key={m} data-mode={m} onClick={() => { set({ mode: m }); setStep(m === "voice" ? "voice" : "shop"); }} className={`group flex flex-col items-start gap-4 rounded-3xl border-2 p-6 text-left transition hover:-translate-y-0.5 hover:border-brand hover:shadow-lg ${f.mode === m ? "border-brand bg-brand-soft/50" : "border-line"}`}>
+          <button key={m} data-mode={m} onClick={() => { set({ mode: m }); setStep("lang"); }} className={`group flex flex-col items-start gap-4 rounded-3xl border-2 p-6 text-left transition hover:-translate-y-0.5 hover:border-brand hover:shadow-lg ${f.mode === m ? "border-brand bg-brand-soft/50" : "border-line"}`}>
             <span className="flex w-full items-start justify-between"><span className="grid size-16 place-items-center rounded-2xl bg-brand-soft text-brand transition group-hover:bg-brand group-hover:text-white"><Icon className="size-8" /></span>{m === "voice" && <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-900">{t("best")}</span>}</span>
             <span><b className="block text-xl">{t(m)}</b><span className="mt-1 block text-sm text-muted">{t(`${m}Sub`)}</span></span>
+          </button>))}</div>}
+
+        {step === "lang" && <div className="grid gap-4 sm:grid-cols-3">{([["bn", "অ"], ["en", "A"], ["auto", "অA"]] as const).map(([l, sign]) => (
+          <button key={l} data-lang={l} onClick={() => { set({ language_mode: l }); setStep(f.mode === "voice" ? "voice" : "shop"); }} className={`group flex flex-col items-start gap-4 rounded-3xl border-2 p-6 text-left transition hover:-translate-y-0.5 hover:border-brand hover:shadow-lg ${f.language_mode === l ? "border-brand bg-brand-soft/50" : "border-line"}`}>
+            <span aria-hidden className="grid size-16 place-items-center rounded-2xl bg-brand-soft text-2xl font-bold text-brand transition group-hover:bg-brand group-hover:text-white">{sign}</span>
+            <span><b className="block text-xl">{t(l)}</b><span className="mt-1 block text-sm text-muted">{t(`${l}Sub`)}</span></span>
           </button>))}</div>}
 
         {step === "voice" && <VoicePick value={f.voice} onPick={(voice) => set({ voice })} />}
@@ -78,13 +85,8 @@ function Wizard() {
           <label className="block"><span className="mb-1.5 block font-semibold">{t("shop")}</span>
             <input className="field" autoFocus required maxLength={120} placeholder={t("shopEg")} value={f.shop_name} onChange={(e) => set({ shop_name: e.target.value })} />
             <span className="mt-1 block text-xs text-muted">{t("shopHint")}</span></label>
-          <div className="grid gap-5 sm:grid-cols-2">
-            <label className="block"><span className="mb-1.5 block font-semibold">{t("district")}</span>
-              <select className="field" value={f.district} onChange={(e) => set({ district: e.target.value })}>{meta.districts.map((d) => <option key={d.key} value={d.key}>{d[locale]}</option>)}</select></label>
-            <fieldset><legend className="mb-1.5 font-semibold">{t("language")}</legend>
-              <div className="flex gap-1 rounded-2xl bg-canvas p-1">{(["auto", "bn", "en"] as const).map((l) => (
-                <button type="button" key={l} aria-pressed={f.language_mode === l} onClick={() => set({ language_mode: l })} className={`flex-1 rounded-xl px-2 py-2.5 text-sm transition ${f.language_mode === l ? "bg-white font-semibold text-brand shadow-sm" : "text-muted"}`}>{t(l)}</button>))}</div></fieldset>
-          </div></form>}
+          <label className="block"><span className="mb-1.5 block font-semibold">{t("district")}</span>
+            <select className="field" value={f.district} onChange={(e) => set({ district: e.target.value })}>{meta.districts.map((d) => <option key={d.key} value={d.key}>{d[locale]}</option>)}</select></label></form>}
 
         {step === "consent" && <div className="space-y-3">
           {check("is_adult", t("adult"), "", UserCheck, true)}
@@ -97,7 +99,7 @@ function Wizard() {
           <button className="btn-ghost !px-4 sm:!px-5" onClick={() => setStep(steps[at - 1])}><ArrowLeft className="size-4" />{t("prev")}</button>
           {step === "consent"
             ? <button data-go className="btn flex-1 !py-4 text-lg" disabled={!ready || busy} onClick={() => void go()}>{busy ? <LoaderCircle className="size-5 animate-spin" /> : f.mode === "voice" ? <AudioLines className="size-5" /> : <Check className="size-5" />}{t("go")}</button>
-            : <button data-next className="btn flex-1" disabled={!ready} onClick={() => setStep(steps[at + 1])}>{t("next")}<ArrowRight className="size-4" /></button>}
+            : step !== "lang" && <button data-next className="btn flex-1" disabled={!ready} onClick={() => setStep(steps[at + 1])}>{t("next")}<ArrowRight className="size-4" /></button>}
         </div>}
       </section>
     </div>

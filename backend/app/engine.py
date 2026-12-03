@@ -8,7 +8,7 @@ from . import catalog as c
 from .db import Consent, Extraction, Interview, Message, ReviewItem, SlotState, now
 from .extraction import extract, rule_value, yesno
 from .live import off_script
-from .normalize import detect_language
+from .normalize import clear_language, detect_language
 
 T = {
     "greet": ("আসসালামু আলাইকুম। আমরা বাংলাদেশের দোকানের পণ্য, দাম আর বাজার নিয়ে একটি গবেষণা করছি। কয়েকটা প্রশ্ন করব, চাইলে যেকোনো প্রশ্ন বাদ দিতে পারবেন। আপনি কি অংশ নিতে রাজি?",
@@ -62,7 +62,8 @@ def start(s, shop_name: str, district: str, language_mode: str, allow_ai: bool, 
     s.flush()
     s.add(Consent(interview_id=iv.id, kind="ai_processing", granted=allow_ai))
     s.add(Consent(interview_id=iv.id, kind="cloud_stt", granted=allow_voice))
-    add_message(s, iv, "ai", tr("greet", iv.reply_language), slot="consent")
+    both = " You may answer in Bangla or English." if language_mode == "auto" and not is_sample else ""
+    add_message(s, iv, "ai", tr("greet", iv.reply_language) + both, slot="consent")
     iv.current_slot = "consent"
     return iv
 
@@ -90,8 +91,8 @@ def set_state(s, iv, key: str, status: str, value=None) -> None:
 
 def save_answer(s, iv, text, client_turn_id, mode, stt, answer_status) -> Message:
     lang = detect_language(text) if text else None
-    if iv.language_mode == "auto" and lang:
-        iv.reply_language = "en" if lang == "en" else "bn"
+    if iv.language_mode == "auto" and text:
+        iv.reply_language = clear_language(text) or iv.reply_language
     return add_message(s, iv, "user", text, client_turn_id=client_turn_id, input_mode=mode,
                        stt_draft=stt, language=lang, slot=iv.current_slot)
 
@@ -125,7 +126,7 @@ def process(s, iv: Interview, msg: Message, answer_status: str) -> bool:
     got = False
     asked = s.scalar(select(Message).where(Message.interview_id == iv.id, Message.role == "ai", Message.seq < msg.seq)
                      .order_by(Message.seq.desc()).limit(1))
-    if msg.input_mode == "live" and off_script(qtext(slot, iv.reply_language), asked.stt_draft):
+    if msg.input_mode == "live" and all(off_script(qtext(slot, x), asked.stt_draft) for x in ("bn", "en")):
         for f in res.facts:  # an answer to another question must wait for a person
             f.status = "needs_review"
             f.warnings = [*f.warnings, "off_script_question"]

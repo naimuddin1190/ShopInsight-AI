@@ -284,7 +284,7 @@ def live_token(iid: str, me: Me = Depends(require)):
         if iv.status not in ("consent", "asking"):
             raise HTTPException(409, "interview_closed")
         msgs = list(s.scalars(select(Message).where(Message.interview_id == iid).order_by(Message.seq)))
-        question, first, lang = next(m.text for m in reversed(msgs) if m.role == "ai"), iv.status == "consent", iv.reply_language
+        question, first, lang = next(m.text for m in reversed(msgs) if m.role == "ai"), iv.status == "consent", iv.language_mode
         voice = iv.voice
     if not me.is_admin and not _token_allowed(me.user_id):
         raise HTTPException(429, "too_many_attempts")

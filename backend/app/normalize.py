@@ -101,6 +101,15 @@ def detect_language(text: str) -> str:
     return "banglish" if any(w in banglish for w in words) else "en"
 
 
+def clear_language(text: str) -> str | None:
+    """The language to reply in, or None when a bare number or a single name does not say."""
+    lang = detect_language(text)
+    if lang != "en":
+        return "bn"
+    words = re.findall(r"[a-z]+", text.lower())
+    return "en" if len(words) > 1 or words in (["yes"], ["no"], ["okay"], ["sure"]) else None
+
+
 def mask_personal(text: str) -> str:
     """Best-effort masking of phone and NID-like numbers before any external call."""
     return re.sub(r"(?<![\d০-৯])\+?[\d০-৯][\d০-৯ -]{8,}[\d০-৯]", "[masked]", text)
