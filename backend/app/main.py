@@ -5,17 +5,19 @@ import hashlib
 import io
 import logging
 import os
+import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from .db import DATA, Consent, Extraction, EtlRun, Interview, Message, ReviewItem, Session, engine
+from .db import DATA, Consent, Extraction, EtlRun, Interview, Message, ReviewItem, Session, SlotState, User, engine
 
 import pandas as pd
-from fastapi import APIRouter, Depends, FastAPI, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, or_, select, text
 
 from pipeline import etl
 
@@ -24,6 +26,7 @@ from . import catalog as c
 from . import engine as eng
 from . import live
 from . import voice as voice_clips
+from .auth import Me, require, require_admin
 
 log = logging.getLogger("api")
 
@@ -37,8 +40,9 @@ async def lifespan(_):
 app = FastAPI(title="ShopInsight AI (demo)", version="0.2", lifespan=lifespan,
               **({"docs_url": None, "redoc_url": None, "openapi_url": None} if auth.HOSTED else {}))
 app.include_router(auth.router)
-# Every data route goes on this router, so none can be left unprotected.
-api = APIRouter(dependencies=[Depends(auth.require)])
+# Every data route goes on one of these two, so none can be left unprotected.
+api = APIRouter(dependencies=[Depends(require)])  # signed-in people, each limited to their own interviews
+admin = APIRouter(dependencies=[Depends(require_admin)])  # the researcher only
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
                    allow_methods=["GET", "POST"], allow_headers=["content-type"])
 P = "/api/v1"
@@ -55,6 +59,8 @@ class StartIn(BaseModel):
     language_mode: Literal["bn", "en", "auto"] = "auto"
     allow_ai: bool = False
     allow_voice: bool = False
+    mode: Literal["voice", "text"] = "text"
+    voice: Literal["female", "male"] = "female"
     is_adult: bool
 
 
@@ -67,6 +73,15 @@ class TurnIn(BaseModel):
     answer_status: Literal["answered", "unknown", "not_applicable", "skipped", "refused"] = "answered"
 
 
+class CorrectIn(BaseModel):
+    slot: str = Field(max_length=60)
+    text: str = Field(min_length=1, max_length=300)
+
+
+class ExcludeIn(BaseModel):
+    excluded: bool
+
+
 class DecisionIn(BaseModel):
     decision: Literal["accept", "reject"]
 
@@ -75,50 +90,120 @@ def view(s, iv: Interview, degraded=False) -> dict:
     msgs = s.scalars(select(Message).where(Message.interview_id == iv.id).order_by(Message.seq))
     return {"id": iv.id, "status": iv.status, "shop_name": iv.shop_name, "district": iv.district,
             "reply_language": iv.reply_language, "allow_ai": iv.allow_ai, "is_sample": iv.is_sample,
-            "started_at": iv.started_at, "progress": eng.progress(s, iv), "ai_degraded": degraded,
+            "started_at": iv.started_at, "completed_at": iv.completed_at, "mode": iv.mode or "text",
+            "voice": iv.voice or "female", "excluded": bool(iv.excluded), "progress": eng.progress(s, iv), "ai_degraded": degraded,
             "messages": [{"id": m.id, "role": m.role, "text": m.text, "stt_draft": m.stt_draft,
-                          "input_mode": m.input_mode, "language": m.language} for m in msgs]}
+                          "input_mode": m.input_mode, "language": m.language, "created_at": m.created_at} for m in msgs]}
 
 
-def get_iv(s, iid: str) -> Interview:
+def get_iv(s, iid: str, me: Me) -> Interview:
     iv = s.get(Interview, iid)
-    if not iv:
+    # Someone else's interview looks exactly like one that does not exist.
+    if not iv or not (me.is_admin or (me.user_id and iv.user_id == me.user_id)):
         raise HTTPException(404, "interview_not_found")
     return iv
+
+
+LABELS = {k: {"bn": v[0], "en": v[1]} for cat in (c.PRODUCTS, c.CHALLENGES, c.SHOP_TYPES, c.DISTRICTS, c.PAYMENTS)
+          for k, v in cat.items()}
+
+
+def daily_limit() -> int:
+    return int(os.getenv("INTERVIEWS_PER_DAY") or 5)
+
+
+def day_ago() -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
 
 
 @api.get(P + "/meta")
 def meta():
     return {"ai_configured": bool(os.getenv("GEMINI_API_KEY")), "live": live.available(),
-            "districts": [{"key": k, "bn": v[0], "en": v[1]} for k, v in c.DISTRICTS.items()]}
+            "districts": [{"key": k, "bn": v[0], "en": v[1]} for k, v in c.DISTRICTS.items()],
+            "labels": LABELS}
 
 
 @api.post(P + "/interviews", status_code=201)
-def create(body: StartIn):
+def create(body: StartIn, me: Me = Depends(require)):
     if body.district not in c.DISTRICTS:
         raise HTTPException(422, "unknown_district")
     if not body.is_adult:
         raise HTTPException(422, "adult_required")
+    if body.mode == "voice" and not body.allow_voice:
+        raise HTTPException(422, "voice_consent_required")
+    if not body.shop_name.strip():
+        raise HTTPException(422, "shop_name_required")
     with Session() as s:
-        iv = eng.start(s, body.shop_name.strip(), body.district, body.language_mode, body.allow_ai, body.allow_voice)
+        if not me.is_admin and s.scalar(select(func.count()).select_from(Interview).where(
+                Interview.user_id == me.user_id, Interview.started_at > day_ago())) >= daily_limit():
+            raise HTTPException(429, "daily_limit")  # protects the free AI quota
+        iv = eng.start(s, body.shop_name.strip(), body.district, body.language_mode, body.allow_ai, body.allow_voice,
+                       user_id=me.user_id, mode=body.mode, voice=body.voice)
         s.commit()
         return view(s, iv)
 
 
-@api.get(P + "/interviews")
-def list_interviews(include_sample: bool = False):
+def _row(s, i: Interview) -> dict:
+    return {"id": i.id, "shop_name": i.shop_name, "district": i.district, "status": i.status, "mode": i.mode or "text",
+            "started_at": i.started_at, "completed_at": i.completed_at, "is_sample": i.is_sample,
+            "excluded": bool(i.excluded), "progress": eng.progress(s, i)}
+
+
+def _person(s, iv: Interview) -> dict | None:
+    u = s.get(User, iv.user_id) if iv.user_id else None
+    return {"name": u.name, "email": u.email} if u else None
+
+
+@api.get(P + "/my/interviews")
+def my_interviews(me: Me = Depends(require)):
+    """Interviews this person gave. For the researcher, the ones taken from the admin login."""
     with Session() as s:
-        q = select(Interview).order_by(Interview.started_at.desc()).limit(200)
+        stmt = select(Interview).where(Interview.user_id == me.user_id if me.user_id else Interview.user_id.is_(None),
+                                       Interview.is_sample.is_(False)).order_by(Interview.started_at.desc()).limit(50)
+        today = s.scalar(select(func.count()).select_from(Interview).where(Interview.user_id == me.user_id, Interview.started_at > day_ago()))
+        return {"items": [_row(s, i) for i in s.scalars(stmt)],
+                "left_today": None if me.is_admin else max(0, daily_limit() - today)}
+
+
+@admin.get(P + "/interviews")
+def list_interviews(include_sample: bool = False, status: str = "", district: str = "", q: str = Query("", max_length=100),
+                    offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
+    with Session() as s:
+        stmt = select(Interview).outerjoin(User, User.id == Interview.user_id)
         if not include_sample:
-            q = q.where(Interview.is_sample.is_(False))
-        return [{"id": i.id, "shop_name": i.shop_name, "district": i.district, "status": i.status,
-                 "started_at": i.started_at, "is_sample": i.is_sample} for i in s.scalars(q)]
+            stmt = stmt.where(Interview.is_sample.is_(False))
+        if status == "open":
+            stmt = stmt.where(Interview.status.in_(("consent", "asking")))
+        elif status == "excluded":
+            stmt = stmt.where(Interview.excluded.is_(True))
+        elif status == "review":
+            stmt = stmt.where(Interview.id.in_(select(ReviewItem.interview_id).where(ReviewItem.decision.is_(None))))
+        elif status:
+            stmt = stmt.where(Interview.status == status)
+        if district:
+            stmt = stmt.where(Interview.district == district)
+        if q.strip():
+            stmt = stmt.where(or_(*(x.icontains(q.strip(), autoescape=True) for x in (Interview.shop_name, User.name, User.email))))
+        total = s.scalar(select(func.count()).select_from(stmt.subquery()))
+        page = list(s.scalars(stmt.order_by(Interview.started_at.desc(), Interview.id).offset(offset).limit(limit)))
+        pending = dict(s.execute(select(ReviewItem.interview_id, func.count()).where(
+            ReviewItem.decision.is_(None), ReviewItem.interview_id.in_([i.id for i in page])).group_by(ReviewItem.interview_id)).all())
+        return {"total": total, "items": [{**_row(s, i), "person": _person(s, i), "review": pending.get(i.id, 0)} for i in page]}
 
 
 @api.get(P + "/interviews/{iid}")
-def detail(iid: str):
+def detail(iid: str, me: Me = Depends(require)):
     with Session() as s:
-        d = view(s, get_iv(s, iid))
+        iv = get_iv(s, iid, me)
+        d = {**view(s, iv), "answers": eng.summary(s, iv)}
+        if not me.is_admin:  # review notes are for the researcher
+            d["answers"] = [{**a, "reviews": [], "warnings": []} for a in d["answers"]]
+            return d
+        d["person"] = _person(s, iv)
+        d["consents"] = [{"kind": x.kind, "granted": x.granted, "created_at": x.created_at}
+                         for x in s.scalars(select(Consent).where(Consent.interview_id == iid).order_by(Consent.created_at))]
+        d["flags"] = [{"id": r.id, "rule": r.rule, "detail": r.detail, "decision": r.decision}
+                      for r in s.scalars(select(ReviewItem).where(ReviewItem.interview_id == iid, ReviewItem.ref == iid))]
         d["extractions"] = [{"slot": e.slot, "value": e.value, "quote": e.quote, "status": e.status,
                              "warnings": e.warnings, "provider": e.provider, "confidence": e.confidence}
                             for e in s.scalars(select(Extraction).where(Extraction.interview_id == iid).order_by(Extraction.created_at))]
@@ -126,9 +211,9 @@ def detail(iid: str):
 
 
 @api.post(P + "/interviews/{iid}/turns")
-def turn(iid: str, body: TurnIn):
+def turn(iid: str, body: TurnIn, me: Me = Depends(require)):
     with Session() as s:
-        iv = get_iv(s, iid)
+        iv = get_iv(s, iid, me)
         old = s.scalar(select(Message).where(Message.interview_id == iid, Message.client_turn_id == body.client_turn_id))
         if old:
             if old.text != body.text.strip():
@@ -158,10 +243,39 @@ def _process(s, iv, msg, status):
     return view(s, iv, degraded)
 
 
-@api.post(P + "/interviews/{iid}/live-token")
-def live_token(iid: str):
+@api.post(P + "/interviews/{iid}/correct")
+def correct(iid: str, body: CorrectIn, me: Me = Depends(require)):
     with Session() as s:
-        iv = get_iv(s, iid)
+        iv = get_iv(s, iid, me)
+        if iv.status != "completed":
+            raise HTTPException(409, "interview_not_finished")
+        n = s.scalar(select(func.count()).select_from(Message).where(Message.interview_id == iid, Message.input_mode == "correction"))
+        if n >= eng.MAX_CORRECTIONS:
+            raise HTTPException(429, "too_many_attempts")
+        if not body.text.strip() or not eng.correct(s, iv, body.slot, body.text.strip(), me.is_admin and iv.user_id != me.user_id):
+            raise HTTPException(422, "not_understood")
+        s.commit()
+    etl.run()
+    return {"ok": True}
+
+
+_tokens: dict[str, list[float]] = {}
+
+
+def _token_allowed(user_id: str) -> bool:
+    """Reconnecting is normal, dozens of connections an hour are not."""
+    cutoff = time.monotonic() - 3600
+    mine = _tokens[user_id] = [t for t in _tokens.get(user_id, []) if t > cutoff]
+    if len(mine) >= 30:
+        return False
+    mine.append(time.monotonic())
+    return True
+
+
+@api.post(P + "/interviews/{iid}/live-token")
+def live_token(iid: str, me: Me = Depends(require)):
+    with Session() as s:
+        iv = get_iv(s, iid, me)
         if not live.available():
             raise HTTPException(503, "live_unavailable")
         stt = s.scalar(select(Consent).where(Consent.interview_id == iid, Consent.kind == "cloud_stt"))
@@ -171,24 +285,29 @@ def live_token(iid: str):
             raise HTTPException(409, "interview_closed")
         msgs = list(s.scalars(select(Message).where(Message.interview_id == iid).order_by(Message.seq)))
         question, first, lang = next(m.text for m in reversed(msgs) if m.role == "ai"), iv.status == "consent", iv.reply_language
+        voice = iv.voice
+    if not me.is_admin and not _token_allowed(me.user_id):
+        raise HTTPException(429, "too_many_attempts")
     try:
-        return {"token": live.create_token(question, first, lang), "model": live.model()}
+        return {"token": live.create_token(question, first, lang, voice), "model": live.model()}
     except Exception as e:
         log.warning("live token failed: %s", type(e).__name__)
         raise HTTPException(503, "live_unavailable")
 
 
 @api.get(P + "/interviews/{iid}/messages/{mid}/audio")
-async def audio(iid: str, mid: str):
+async def audio(iid: str, mid: str, me: Me = Depends(require)):
     with Session() as s:
+        male = get_iv(s, iid, me).voice == "male"
         m = s.get(Message, mid)
         if not m or m.interview_id != iid or m.role != "ai":
             raise HTTPException(404, "not_found")
         t = m.text
     bn = any("ঀ" <= ch <= "৿" for ch in t)
-    if recorded := voice_clips.render(t):
+    if male and (recorded := voice_clips.render(t)):  # the recordings are a man's voice
         return Response(recorded, media_type="audio/wav", headers={"Cache-Control": "private, max-age=86400"})
-    voice = "bn-BD-NabanitaNeural" if bn else "en-US-JennyNeural"
+    voice = (("bn-BD-PradeepNeural" if bn else "en-US-GuyNeural") if male
+             else ("bn-BD-NabanitaNeural" if bn else "en-US-JennyNeural"))
     folder = DATA / "tts"
     folder.mkdir(exist_ok=True)
     path = folder / (hashlib.sha256(f"{voice}|{t}".encode()).hexdigest() + ".mp3")
@@ -211,12 +330,13 @@ def q(sql: str, **kw) -> list[dict]:
     return df.astype(object).where(df.notna(), None).to_dict("records")
 
 
-@api.get(P + "/analytics")
+@admin.get(P + "/analytics")
 def analytics(include_sample: bool = False):
     f = {"smp": 1 if include_sample else 0}
     w = "is_sample <= :smp"
     with Session() as s:
-        ivs = s.scalars(select(Interview) if include_sample else select(Interview).where(Interview.is_sample.is_(False))).all()
+        stmt = select(Interview).where(Interview.excluded.is_(False))
+        ivs = s.scalars(stmt if include_sample else stmt.where(Interview.is_sample.is_(False))).all()
         ids = {i.id for i in ivs}
         pending = [x for x in s.scalars(select(ReviewItem).where(ReviewItem.decision.is_(None))) if x.interview_id in ids]
     responses = lambda topic: q(f"select option_key as key, count(distinct shop_key) as shops from fact_market_response "
@@ -246,33 +366,35 @@ def analytics(include_sample: bool = False):
             "districts": q(f"select location_key as key, count(distinct shop_key) as shops from fact_interview where {w} "
                            "group by location_key order by shops desc, key", **f),
             "prices": sorted(prices, key=lambda x: -x["n_selling"]), "geo": geo,
-            "labels": {k: {"bn": v[0], "en": v[1]} for cat in (c.PRODUCTS, c.CHALLENGES, c.SHOP_TYPES, c.DISTRICTS, c.PAYMENTS)
-                       for k, v in cat.items()}}
+            "labels": LABELS}
 
 
-@api.get(P + "/etl/runs")
+@admin.get(P + "/etl/runs")
 def runs():
     with Session() as s:
         return [{"id": r.id, "status": r.status, "steps": r.steps, "error": r.error, "started_at": r.started_at}
                 for r in s.scalars(select(EtlRun).order_by(EtlRun.started_at.desc()).limit(10))]
 
 
-@api.post(P + "/etl/trigger")
+@admin.post(P + "/etl/trigger")
 def trigger():
     return etl.run()
 
 
-@api.get(P + "/review-items")
+@admin.get(P + "/review-items")
 def review(include_sample: bool = False):
     with Session() as s:
-        stmt = select(ReviewItem, Interview).join(Interview, Interview.id == ReviewItem.interview_id).where(ReviewItem.decision.is_(None))
+        stmt = select(ReviewItem, Interview).join(Interview, Interview.id == ReviewItem.interview_id).where(
+            ReviewItem.decision.is_(None), Interview.excluded.is_(False)).order_by(ReviewItem.created_at.desc())
         if not include_sample:
             stmt = stmt.where(Interview.is_sample.is_(False))
-        return [{"id": r.id, "rule": r.rule, "detail": r.detail, "shop_name": i.shop_name, "interview_id": i.id,
-                 "is_sample": i.is_sample} for r, i in s.execute(stmt)]
+        rows = s.execute(stmt).all()
+        slots = dict(s.execute(select(Extraction.id, Extraction.slot).where(Extraction.id.in_([r.ref for r, _ in rows]))).all())
+        return [{"id": r.id, "rule": r.rule, "detail": r.detail, "slot": slots.get(r.ref), "shop_name": i.shop_name, "interview_id": i.id,
+                 "is_sample": i.is_sample} for r, i in rows]
 
 
-@api.post(P + "/review-items/{rid}/decision")
+@admin.post(P + "/review-items/{rid}/decision")
 def decision(rid: str, body: DecisionIn):
     if not etl.decide(rid, body.decision):
         raise HTTPException(404, "not_found")
@@ -280,17 +402,94 @@ def decision(rid: str, body: DecisionIn):
     return {"ok": True}
 
 
-@api.get(P + "/reports/prices.csv")
+@admin.get(P + "/reports/prices.csv")
 def prices_csv(include_sample: bool = False):
     rows = q("select f.date_key, l.district_en, p.name_en, p.name_bn, f.price_type, f.unit, f.price_min, f.price_max, "
              "f.is_estimated, f.is_sample from fact_product_price f join dim_product p using(product_key) "
              "join dim_location l using(location_key) where f.is_sample <= :smp order by 1,2,3", smp=int(include_sample))
+    return _csv(rows, "shopinsight-prices.csv")
+
+
+def _safe(v):
+    """A shopkeeper's words must never run as a formula in a spreadsheet."""
+    return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+
+
+def _csv(rows: list[dict], name: str) -> Response:
     buf = io.StringIO()
-    wr = csv.DictWriter(buf, fieldnames=list(rows[0]) if rows else ["date_key"])
+    wr = csv.DictWriter(buf, fieldnames=list(dict.fromkeys(k for r in rows for k in r)) or ["empty"])
     wr.writeheader()
-    wr.writerows(rows)
+    wr.writerows([{k: _safe(v) for k, v in r.items()} for r in rows])
     return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
-                    headers={"content-disposition": "attachment; filename=shopinsight-prices.csv"})
+                    headers={"content-disposition": f"attachment; filename={name}"})
+
+
+def _plain(v: dict | None) -> str:
+    """One answer as text for a spreadsheet cell."""
+    if not v:
+        return ""
+    lab = lambda k: LABELS[k]["bn"] if k in LABELS else k
+    if v.get("minimum") is not None:
+        lo, hi = v["minimum"], v["maximum"]
+        return (f"{lo:g}" if lo == hi else f"{lo:g} - {hi:g}") + (f" / {v['unit']}" if v.get("unit") else "")
+    if "items" in v:
+        return ", ".join(lab(x) for x in v["items"])
+    if "item" in v:
+        return lab(v["item"])
+    if "answer" in v:
+        return "হ্যাঁ" if v["answer"] else "না"
+    return v.get("text") or v.get("unparsed") or ""
+
+
+@admin.get(P + "/reports/interviews.csv")
+def interviews_csv(include_sample: bool = False):
+    with Session() as s:
+        stmt = select(Interview).where(Interview.excluded.is_(False), Interview.status == "completed").order_by(Interview.started_at)
+        if not include_sample:
+            stmt = stmt.where(Interview.is_sample.is_(False))
+        rows = []
+        for iv in s.scalars(stmt.limit(2000)):
+            row = {"id": iv.id, "date": iv.started_at[:10], "shop": iv.shop_name, "district": LABELS[iv.district]["bn"],
+                   "mode": iv.mode, "is_sample": int(iv.is_sample)}
+            for a in eng.summary(s, iv):
+                ok = a["status"] == "answered"
+                row[a["slot"]] = _plain(a["value"]) if ok else f"[{a['status']}]"
+            rows.append(row)
+    return _csv(rows, "shopinsight-interviews.csv")
+
+
+@admin.post(P + "/interviews/{iid}/exclude")
+def exclude(iid: str, body: ExcludeIn, me: Me = Depends(require)):
+    with Session() as s:
+        iv = get_iv(s, iid, me)
+        iv.excluded = body.excluded
+        s.commit()
+        done = iv.status == "completed"
+    if done:
+        etl.run()
+    return {"ok": True}
+
+
+@admin.post(P + "/interviews/{iid}/delete")
+def delete_interview(iid: str, me: Me = Depends(require)):
+    """For a shopkeeper who withdraws. Removes the interview and everything derived from it."""
+    with Session() as s:
+        iv = get_iv(s, iid, me)
+        for m in (ReviewItem, Extraction, SlotState, Message, Consent):
+            s.execute(delete(m).where(m.interview_id == iid))
+        s.delete(iv)
+        s.commit()
+    etl.run()
+    return {"ok": True}
+
+
+@admin.get(P + "/users")
+def users():
+    with Session() as s:
+        n = dict(s.execute(select(Interview.user_id, func.count()).group_by(Interview.user_id)).all())
+        return [{"id": u.id, "name": u.name, "email": u.email, "created_at": u.created_at, "last_login_at": u.last_login_at,
+                 "interviews": n.get(u.id, 0)} for u in s.scalars(select(User).order_by(User.created_at.desc()).limit(500))]
 
 
 app.include_router(api)
+app.include_router(admin)

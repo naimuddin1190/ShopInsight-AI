@@ -4,29 +4,33 @@ import { AudioLines, ChartColumn, CircleCheck, Keyboard, LoaderCircle, Mic, Paus
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { call, type Analytics, type Extraction, type Interview } from "@/lib/api";
+import { call, type Interview } from "@/lib/api";
 import { useGemini } from "./gemini";
+import { InterviewView } from "./interview-view";
 import { useLive, type Phase, type Spoken } from "./live";
+import { useSession } from "./session";
 import { useFmt } from "./shell";
 
 // The service sometimes transcribes a word in another script; show the planned text then.
 const clean = (s?: string | null) => (s && /^[ঀ-৿।॥‌‍ -~“”‘’–—৳]+$/.test(s) ? s : "");
 const HINT = { speaking: "hSpeaking", listening: "hListening", thinking: "hThinking", paused: "hPaused" } as const;
 
-export function Chat({ initial, voice, aiConfigured, liveModel, onNew }: { initial: Interview; voice: boolean; aiConfigured: boolean; liveModel: boolean; onNew: () => void }) {
+export function Chat({ initial, voice, aiConfigured, liveModel }: { initial: Interview; voice: boolean; aiConfigured: boolean; liveModel: boolean }) {
   const t = useTranslations("chat");
   const ta = useTranslations("app");
   const { n } = useFmt();
+  const { me } = useSession();
   const [iv, setIv] = useState(initial);
   const [text, setText] = useState("");
   const [gemini, setGemini] = useState(voice && liveModel && initial.allow_ai);
   const [typing, setTyping] = useState(!voice);
   const [busy, setBusy] = useState(false);
-  const [sound, setSound] = useState(true);
+  const [sound, setSound] = useState(voice);
   const [notice, setNotice] = useState<string | null>(null);
   const [lang, setLang] = useState(initial.reply_language === "en" ? "en-US" : "bn-BD");
   const pending = useRef<{ id: string; key: string } | null>(null);
   const log = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   const last = iv.messages.findLast((m) => m.role === "ai");
   const open = iv.status === "consent" || iv.status === "asking";
 
@@ -67,38 +71,67 @@ export function Chat({ initial, voice, aiConfigured, liveModel, onNew }: { initi
     ? { phase: talk.phase, caption: talk.caption, tap: talk.tap, pause: talk.pause, listen: () => void talk.start(), speak: async () => { if (!typing) await talk.start(); } }
     : classic;
 
-  async function sendTyped(status = "answered") {
-    const words = status === "answered" ? text.trim() : "";
+  async function sendTyped(status = "answered", said = text) {
+    const words = status === "answered" ? said.trim() : "";
     if (busy || (status === "answered" && !words)) return;
     live.pause();
     const next = await post({ text: words, status }, "text");
     if (next && (!gemini || next.status === "asking" || next.status === "consent")) void live.speak(next);
+    field.current?.focus();
   }
 
   useEffect(() => { window.scrollTo({ top: 0 }); }, []);
-  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight, behavior: "smooth" }); }, [last?.id]);
+  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight, behavior: "smooth" }); }, [last?.id, busy]);
 
   const { resolved, total } = iv.progress;
   const share = total ? (resolved / total) * 100 : 0;
 
   if (!open) return (
-    <div className="mx-auto max-w-4xl space-y-5">
-      <section className="night rounded-3xl p-8 text-center text-white sm:p-12">
+    <div className="mx-auto max-w-5xl space-y-5">
+      <section className="night no-print rounded-3xl p-8 text-center text-white sm:p-12">
         <CircleCheck className="mx-auto mb-4 size-14 text-emerald-300" />
         <h1 className="text-3xl font-bold">{iv.status === "completed" ? t("done") : t("declined")}</h1>
         <p className="mx-auto mt-2 max-w-xl text-emerald-50/85">{last?.text}</p>
-        <div className="mt-6 flex flex-wrap justify-center gap-3"><button className="btn-night !px-5 !py-3" onClick={onNew}><Plus className="size-5" />{t("again")}</button><Link href="/dashboard" className="btn-night !bg-white !px-5 !py-3 !text-brand"><ChartColumn className="size-5" />{t("seeData")}</Link></div>
+        <div className="mt-6 flex flex-wrap justify-center gap-3"><Link href="/interview" className="btn-night !px-5 !py-3"><Plus className="size-5" />{t("again")}</Link><Link href="/" className="btn-night !bg-white !px-5 !py-3 !text-brand"><ChartColumn className="size-5" />{me.role === "admin" ? t("seeData") : t("mine")}</Link></div>
       </section>
-      {iv.status === "completed" && <section className="card"><Extracted id={iv.id} /></section>}
+      {iv.status === "completed" && <p className="no-print flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-950"><TriangleAlert className="size-5 shrink-0" />{t("checkNote")}</p>}
+      {iv.status === "completed" && <InterviewView id={iv.id} embedded />}
     </div>
+  );
+
+  const bubbles = iv.messages.map((m) => (
+    <div key={m.id} className={`flex animate-rise flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
+      <span className="mb-1 px-1 text-xs text-muted">{m.role === "user" ? t("you") : "AI"}</span>
+      <div className={`max-w-[88%] rounded-3xl px-4 py-2.5 ${m.role === "user" ? "rounded-tr-md bg-brand text-white" : "rounded-tl-md bg-canvas"}`}>{(m.role === "ai" && clean(m.stt_draft)) || m.text || t("noAnswer")}</div>
+    </div>
+  ));
+
+  if (!voice) return (
+    <section className="card mx-auto flex h-[calc(100dvh-11rem)] min-h-[480px] max-w-3xl flex-col !p-0">
+      <div className="border-b border-line p-4 sm:p-5">
+        <div className="mb-2 flex items-center gap-2"><div className="min-w-0 flex-1"><h1 className="truncate font-bold leading-snug">{iv.shop_name}</h1><span className="text-xs text-muted">{t("progress", { done: n(resolved), total: n(total) })}</span></div>
+          <button className="btn-ghost !px-2.5" aria-pressed={sound} aria-label={sound ? t("mute") : t("unmute")} title={sound ? t("mute") : t("unmute")} onClick={() => { if (sound) live.pause(); setSound(!sound); }}>{sound ? <Volume2 className="size-5" /> : <VolumeX className="size-5" />}</button>
+          <Link href="/" className="btn-ghost" title={t("finishHint")}>{t("finish")}</Link></div>
+        <div className="h-2 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-brand transition-all duration-500" style={{ width: `${share}%` }} /></div>
+      </div>
+      <div ref={log} data-log className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5" aria-live="polite">{bubbles}{busy && <LoaderCircle className="size-5 animate-spin text-brand" />}</div>
+      <div className="border-t border-line p-4">
+        {notice && <div role="status" className="mb-3 flex items-start gap-3 rounded-2xl bg-amber-100 px-4 py-3 text-sm text-amber-950"><TriangleAlert className="mt-0.5 size-5 shrink-0" />{notice}</div>}
+        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void sendTyped(); }}>
+          <input ref={field} className="field" autoFocus maxLength={1000} value={text} placeholder={t("placeholder")} aria-label={t("placeholder")} onChange={(e) => setText(e.target.value)} />
+          <button className="btn shrink-0" aria-label={t("send")} disabled={busy || !text.trim()}><Send className="size-5" /></button></form>
+        <div className="mt-3 flex flex-wrap gap-2">{iv.status === "consent" ? <YesNo disabled={busy} onPick={(w) => void sendTyped("answered", w)} /> : <Quick className="btn-ghost !py-1.5" disabled={busy} onPick={(k) => void sendTyped(k)} />}</div>
+      </div>
+    </section>
   );
 
   return (
     <div className="grid gap-5 lg:h-[calc(100dvh-9rem)] lg:min-h-[640px] lg:grid-cols-[7fr_5fr]">
       <section className="night flex min-h-[580px] flex-col rounded-3xl p-5 text-white sm:p-8">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="mr-auto min-w-0"><div className="truncate font-display text-lg font-bold leading-snug">{iv.shop_name}</div><div className="text-xs text-emerald-50/70">{gemini ? t("geminiLive") : iv.allow_ai && aiConfigured ? t("ai") : t("rules")}</div></div>
+          <div className="mr-auto min-w-0 flex-1"><div className="truncate font-display text-lg font-bold leading-snug">{iv.shop_name}</div><div className="text-xs text-emerald-50/70">{gemini ? t("geminiLive") : iv.allow_ai && aiConfigured ? t("ai") : t("rules")}</div></div>
           {voice && !gemini && <select className="btn-night [&>option]:text-ink" aria-label={t("micLang")} value={lang} onChange={(e) => { live.pause(); setLang(e.target.value); }}><option value="bn-BD">বাংলা</option><option value="en-US">English</option></select>}
+          <Link href="/" className="btn-night" title={t("finishHint")}>{t("finish")}</Link>
           <button className="btn-night !px-3" hidden={gemini} aria-pressed={sound} aria-label={sound ? t("mute") : t("unmute")} title={sound ? t("mute") : t("unmute")} onClick={() => { if (sound && live.phase === "speaking") { if (voice && !typing) live.listen(); else live.pause(); } setSound(!sound); }}>{sound ? <Volume2 className="size-5" /> : <VolumeX className="size-5" />}</button>
         </div>
 
@@ -129,21 +162,21 @@ export function Chat({ initial, voice, aiConfigured, liveModel, onNew }: { initi
           <div className="h-2 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-brand transition-all duration-500" style={{ width: `${share}%` }} /></div>
         </div>
         <div ref={log} data-log className="max-h-[28rem] flex-1 space-y-4 overflow-y-auto p-5 lg:max-h-none">
-          {iv.messages.map((m) => (
-            <div key={m.id} className={`flex animate-rise flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
-              <span className="mb-1 px-1 text-xs text-muted">{m.role === "user" ? t("you") : "AI"}</span>
-              <div className={`max-w-[88%] rounded-3xl px-4 py-2.5 ${m.role === "user" ? "rounded-tr-md bg-brand text-white" : "rounded-tl-md bg-canvas"}`}>{(m.role === "ai" && clean(m.stt_draft)) || m.text || "—"}</div>
-            </div>
-          ))}
+          {bubbles}
         </div>
       </section>
     </div>
   );
 }
 
-function Quick({ disabled, onPick }: { disabled: boolean; onPick: (status: string) => void }) {
+function YesNo({ disabled, onPick }: { disabled: boolean; onPick: (words: string) => void }) {
+  const t = useTranslations("quick");
+  return (["yes", "no"] as const).map((k) => <button key={k} data-consent={k} className="btn-ghost" disabled={disabled} onClick={() => onPick(t(k))}>{t(k)}</button>);
+}
+
+function Quick({ disabled, onPick, className = "btn-night !bg-transparent" }: { className?: string; disabled: boolean; onPick: (status: string) => void }) {
   const t = useTranslations("chat");
-  return ([["skipped", "skip"], ["unknown", "unknown"], ["not_applicable", "na"], ["refused", "refused"]] as const).map(([s, k]) => <button key={s} className="btn-night !bg-transparent" disabled={disabled} onClick={() => onPick(s)}>{t(k)}</button>);
+  return ([["skipped", "skip"], ["unknown", "unknown"], ["not_applicable", "na"], ["refused", "refused"]] as const).map(([s, k]) => <button key={s} className={className} disabled={disabled} onClick={() => onPick(s)}>{t(k)}</button>);
 }
 
 function Orb({ phase, label, onTap, disabled }: { phase: Phase; label: string; onTap: () => void; disabled: boolean }) {
@@ -157,36 +190,5 @@ function Orb({ phase, label, onTap, disabled }: { phase: Phase; label: string; o
           : phase === "thinking" ? <LoaderCircle className="size-14 animate-spin" /> : phase === "listening" ? <Mic className="size-14" /> : <Play className="size-14" />}
       </button>
     </div>
-  );
-}
-
-export function Extracted({ id }: { id: string }) {
-  const t = useTranslations("chat");
-  const ts = useTranslations("slot");
-  const tu = useTranslations("unit");
-  const { n, locale } = useFmt();
-  const [rows, setRows] = useState<Extraction[]>([]);
-  const [labels, setLabels] = useState<Analytics["labels"]>({});
-  useEffect(() => {
-    void Promise.all([call<Interview>(`/interviews/${id}`), call<Analytics>("/analytics")])
-      .then(([d, a]) => { setRows(d.extractions ?? []); setLabels(a.labels); }).catch(() => {});
-  }, [id]);
-  const lab = (k: string) => labels[k]?.[locale] ?? k;
-  const name = (s: string) => { const [p, k] = s.split("."); return k ? `${lab(p)}: ${ts(k as "selling")}` : ts(s as "shop_type"); };
-  const val = ({ value: v }: Extraction) => {
-    if (v.minimum != null) {
-      const num = v.minimum === v.maximum ? n(v.minimum) : `${n(v.minimum)} – ${n(v.maximum)}`;
-      return `${v.is_estimated ? ts("about") + " " : ""}${v.currency ? "৳" : ""}${num}${v.unit ? " / " + tu(v.unit as "kg") : ""}`;
-    }
-    if (v.items) return v.items.map(lab).join(", ");
-    if (v.item) return lab(v.item);
-    if (v.answer != null) return ts(v.answer ? "yes" : "no");
-    return v.text ?? v.unparsed ?? "";
-  };
-  return (
-    <div className="overflow-x-auto"><h3 className="mb-3 text-lg font-bold">{t("extracted")}</h3>
-      <table className="w-full text-sm"><tbody>{rows.map((e, i) => (
-        <tr key={i} className="border-t border-line align-top"><td className="py-2 pr-3 text-muted">{name(e.slot)}</td><td className="py-2 pr-3 font-medium">{val(e)}</td><td className="py-2 pr-3 text-muted" title={t("quote")}>“{e.quote}”</td><td className="whitespace-nowrap py-2"><span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${e.status === "accepted" ? "bg-brand-soft text-brand" : "bg-amber-100 text-amber-900"}`}>{e.status === "accepted" ? <><CircleCheck className="size-3.5" />{t("accepted")}</> : <><TriangleAlert className="size-3.5" />{t("needsReview")}</>}</span></td></tr>
-      ))}</tbody></table></div>
   );
 }

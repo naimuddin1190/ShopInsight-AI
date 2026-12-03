@@ -76,7 +76,7 @@ def _run() -> list[dict]:
 
     with Session() as s:
         # 1 extract: completed interviews only
-        ivs = {i.id: i for i in s.scalars(select(Interview).where(Interview.status == "completed"))}
+        ivs = {i.id: i for i in s.scalars(select(Interview).where(Interview.status == "completed", Interview.excluded.is_(False)))}
         raw = [e for e in s.scalars(select(Extraction).order_by(Extraction.created_at)) if e.interview_id in ivs]
         slot_rows = list(s.scalars(select(SlotState)))
         step("extract", len(raw), len(raw))

@@ -18,7 +18,7 @@ def client(monkeypatch):
 
 
 def test_every_route_is_protected(client):
-    public = {P + "/health", P + "/auth/login", P + "/auth/logout"}
+    public = {P + "/health", P + "/auth/login", P + "/auth/logout", P + "/auth/config", P + "/auth/google", P + "/auth/demo"}
     paths = client.get("/openapi.json").json()["paths"]
     checked = 0
     for path, ops in paths.items():
@@ -27,7 +27,7 @@ def test_every_route_is_protected(client):
         for method in ops:
             assert client.request(method, path.replace("{", "").replace("}", ""), json={}).status_code == 401, path
             checked += 1
-    assert checked >= 11
+    assert checked >= 16
     assert client.get(P + "/health").status_code == 200
 
 

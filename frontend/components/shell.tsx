@@ -1,11 +1,12 @@
 "use client";
 
-import { ChartColumn, Languages, LogOut, Mic, Store } from "lucide-react";
+import { Languages, LayoutDashboard, ListChecks, LogOut, Mic, Store, UserRoundCog, type LucideIcon } from "lucide-react";
 import { NextIntlClientProvider, useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { Gate } from "./gate";
+import { useSession } from "./session";
 import bn from "@/locales/bn.json";
 import en from "@/locales/en.json";
 
@@ -20,9 +21,14 @@ export function Shell({ children }: { children: ReactNode }) {
   useEffect(() => { document.documentElement.lang = locale; }, [locale]);
   return (
     <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : bn} timeZone="Asia/Dhaka">
-      <Gate><Header /><main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8">{children}</main></Gate>
+      <Frame>{children}</Frame>
     </NextIntlClientProvider>
   );
+}
+
+function Frame({ children }: { children: ReactNode }) {
+  const bare = usePathname() === "/privacy"; // readable without signing in
+  return <Gate>{!bare && <Header />}<main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8">{children}</main></Gate>;
 }
 
 export function Logo({ light = false, compact = false }: { light?: boolean; compact?: boolean }) {
@@ -44,19 +50,28 @@ export function LangSwitch({ className = "btn-ghost" }: { className?: string }) 
   return <button data-lang-switch onClick={() => setLocale(locale === "bn" ? "en" : "bn")} className={className}><Languages className="size-4" /><span className="max-[400px]:text-xs">{t("switch")}</span></button>;
 }
 
+async function leave(path: string) {
+  await fetch(`/api/v1/auth/${path}`, { method: "POST" }).catch(() => {});
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+  location.assign("/"); // a full load, so nothing of the previous person stays in memory
+}
+
 function Header() {
   const t = useTranslations("app");
   const path = usePathname();
-  const link = (href: string, label: string, Icon: typeof Mic) => (
-    <Link href={href} aria-current={path === href ? "page" : undefined} className={`flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition sm:flex-none ${path === href ? "bg-white text-brand shadow-sm" : "text-muted hover:text-ink"}`}><Icon className="size-4" />{label}</Link>
-  );
+  const { me } = useSession();
+  const links: [string, string, LucideIcon][] = [me.role === "admin" ? ["/admin", t("admin"), LayoutDashboard] : ["/", t("home"), ListChecks], ["/interview", t("start"), Mic]];
+  const active = (href: string) => (href === "/" ? path === "/" || path.startsWith("/interviews/") : href === "/admin" ? path.startsWith("/admin") || path.startsWith("/interviews/") : path === href);
   return (
     <header className="no-print sticky top-0 z-30 border-b border-line bg-white/85 backdrop-blur">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 px-4 sm:gap-3 py-3 sm:px-6">
-        <div className="mr-auto"><Logo compact /></div>
-        <nav className="order-last flex w-full gap-1 rounded-2xl bg-canvas p-1 sm:order-none sm:w-auto">{link("/", t("interview"), Mic)}{link("/dashboard", t("dashboard"), ChartColumn)}</nav>
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 px-4 py-3 sm:gap-3 sm:px-6">
+        <Link href="/" className="mr-auto rounded-2xl"><Logo compact /></Link>
+        <nav className="order-last flex w-full gap-1 rounded-2xl bg-canvas p-1 md:order-none md:w-auto">
+          {links.map(([href, label, Icon]) => <Link key={href} href={href} aria-current={active(href) ? "page" : undefined} className={`flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition md:flex-none ${active(href) ? "bg-white text-brand shadow-sm" : "text-muted hover:text-ink"}`}><Icon className="size-4" />{label}</Link>)}
+        </nav>
+        {me.demo && <button className="btn-ghost !px-2.5" title={me.role === "admin" ? t("asUser") : t("asAdmin")} aria-label={me.role === "admin" ? t("asUser") : t("asAdmin")} onClick={() => void leave(me.role === "admin" ? "demo" : "logout")}><UserRoundCog className="size-5" /><span className="hidden sm:inline">{me.role === "admin" ? t("asUser") : t("asAdmin")}</span></button>}
         <LangSwitch />
-        <button className="btn-ghost !px-2 sm:!px-2.5" aria-label={t("logout")} title={t("logout")} onClick={() => { void fetch("/api/v1/auth/logout", { method: "POST" }).finally(() => window.dispatchEvent(new Event("login-required"))); }}><LogOut className="size-5" /></button>
+        {!me.demo && <button className="btn-ghost !px-2.5" aria-label={t("logout")} title={me.email ? `${me.email} · ${t("logout")}` : t("logout")} onClick={() => void leave("logout")}><LogOut className="size-5" /></button>}
       </div>
     </header>
   );
@@ -67,5 +82,6 @@ export function useFmt() {
   const nf = new Intl.NumberFormat(locale === "bn" ? "bn-BD" : "en-BD", { maximumFractionDigits: 1 });
   const pf = new Intl.NumberFormat(locale === "bn" ? "bn-BD" : "en-BD", { style: "percent", maximumFractionDigits: 0 });
   const df = new Intl.DateTimeFormat(locale === "bn" ? "bn-BD" : "en-GB", { dateStyle: "medium", timeZone: "Asia/Dhaka" });
-  return { locale: locale as Locale, n: (x: number | null | undefined) => (x == null ? "–" : nf.format(x)), pct: (x: number | null) => (x == null ? "–" : pf.format(x)), date: (s: string) => df.format(new Date(s)) };
+  const tf = new Intl.DateTimeFormat(locale === "bn" ? "bn-BD" : "en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Dhaka" });
+  return { locale: locale as Locale, n: (x: number | null | undefined) => (x == null ? "–" : nf.format(x)), pct: (x: number | null) => (x == null ? "–" : pf.format(x)), date: (s: string) => df.format(new Date(s)), time: (s: string) => tf.format(new Date(s)) };
 }

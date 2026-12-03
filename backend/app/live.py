@@ -64,13 +64,19 @@ def available() -> bool:
     return bool(os.getenv("GEMINI_API_KEY")) and os.getenv("LIVE_DISABLED") != "1"
 
 
+def voice_name(voice: str | None) -> str:
+    if voice == "male":
+        return os.getenv("GEMINI_LIVE_VOICE_MALE", "Charon")
+    return os.getenv("GEMINI_LIVE_VOICE", "Sulafat")
+
+
 def instruction(question: str, first: bool, lang: str) -> str:
     start = (f'say this consent request word for word: "{question}"' if first
              else f'it is continuing. Briefly say you are continuing and ask: "{question}"')
     return RULES.format(lang="simple English" if lang == "en" else "natural Bangladeshi Bangla (bn-BD, not Kolkata style)", start=start)
 
 
-def create_token(question: str, first: bool, lang: str) -> str:
+def create_token(question: str, first: bool, lang: str, voice: str | None = "female") -> str:
     """One short-lived token locked to this conversation, so the API key never reaches the browser."""
     from google import genai
 
@@ -86,7 +92,7 @@ def create_token(question: str, first: bool, lang: str) -> str:
             "tools": [{"function_declarations": [TOOL]}],
             "input_audio_transcription": {},
             "output_audio_transcription": {},
-            "speech_config": {"language_code": "en-US" if lang == "en" else "bn-BD", "voice_config": {"prebuilt_voice_config": {"voice_name": os.getenv("GEMINI_LIVE_VOICE", "Sulafat")}}},
+            "speech_config": {"language_code": "en-US" if lang == "en" else "bn-BD", "voice_config": {"prebuilt_voice_config": {"voice_name": voice_name(voice)}}},
         }},
     })
     return token.name

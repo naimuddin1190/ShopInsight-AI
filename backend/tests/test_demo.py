@@ -146,3 +146,9 @@ def test_review_flow(client):
     for x in items:
         client.post(f"{P}/review-items/{x['id']}/decision", json={"decision": "accept"})
     assert sugar()[0]["purchase"] == 120
+
+
+@pytest.mark.parametrize("slot,txt,ok", [(2, "প্রায় এক জন আসে", False), (2, "১০ জন", True), (3, "৫০ টাকা", False), (3, "১০ হাজার টাকা", True), (1, "১ বছর", True)])
+def test_too_small_numbers_need_review(slot, txt, ok):
+    f = extract_rules(c.BASE_SLOTS[slot], txt).facts[0]
+    assert (f.status == "accepted") is ok

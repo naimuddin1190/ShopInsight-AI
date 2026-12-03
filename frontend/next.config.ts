@@ -7,6 +7,19 @@ const nextConfig: NextConfig = {
     const backend = (process.env.BACKEND_URL ?? "http://127.0.0.1:8000").replace(/\/+$/, "");
     return [{ source: "/api/v1/:path*", destination: `${backend}/api/v1/:path*` }];
   },
+  async redirects() {
+    return [{ source: "/dashboard", destination: "/admin", permanent: false }];
+  },
+  async headers() {
+    return [{ source: "/:path*", headers: [
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "X-Frame-Options", value: "DENY" },
+      { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(self)" },
+      // Google's sign-in popup must be able to answer this page; on plain http it also needs the full referrer.
+      { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
+      { key: "Referrer-Policy", value: process.env.VERCEL ? "strict-origin-when-cross-origin" : "no-referrer-when-downgrade" },
+    ] }];
+  },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

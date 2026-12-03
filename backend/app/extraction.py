@@ -89,7 +89,8 @@ def validate(fact: Fact, kind: str, answer: str) -> Fact | None:
         if lo not in supported or hi not in supported:
             return None
         limit = {"number": 100, "range": 5000, "money": 5_000_000, "price": 20_000}[kind]
-        if lo <= 0 or hi < lo or hi > limit:
+        floor = {"range": 5, "money": 100}.get(kind, 0)  # "একশ" misheard as "এক" must not pass silently
+        if lo <= 0 or lo < floor or hi < lo or hi > limit:
             fact.status = "needs_review"
             fact.warnings.append("out_of_range")
         if is_estimated(fact.quote) or lo != hi:

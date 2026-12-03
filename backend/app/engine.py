@@ -5,7 +5,7 @@ from __future__ import annotations
 from sqlalchemy import func, select
 
 from . import catalog as c
-from .db import Consent, Extraction, Interview, Message, SlotState, now
+from .db import Consent, Extraction, Interview, Message, ReviewItem, SlotState, now
 from .extraction import extract, rule_value, yesno
 from .live import off_script
 from .normalize import detect_language
@@ -55,13 +55,13 @@ def progress(s, iv) -> dict:
     return {"resolved": sum(1 for k, *_ in slots if k in st and st[k].status in RESOLVED), "total": len(slots)}
 
 
-def start(s, shop_name: str, district: str, mode: str, allow_ai: bool, voice: bool, is_sample=False) -> Interview:
-    iv = Interview(shop_name=shop_name, district=district, language_mode=mode, allow_ai=allow_ai,
-                   reply_language="en" if mode == "en" else "bn", is_sample=is_sample)
+def start(s, shop_name: str, district: str, language_mode: str, allow_ai: bool, allow_voice: bool, is_sample=False, **kw) -> Interview:
+    iv = Interview(shop_name=shop_name, district=district, language_mode=language_mode, allow_ai=allow_ai,
+                   reply_language="en" if language_mode == "en" else "bn", is_sample=is_sample, **kw)
     s.add(iv)
     s.flush()
     s.add(Consent(interview_id=iv.id, kind="ai_processing", granted=allow_ai))
-    s.add(Consent(interview_id=iv.id, kind="cloud_stt", granted=voice))
+    s.add(Consent(interview_id=iv.id, kind="cloud_stt", granted=allow_voice))
     add_message(s, iv, "ai", tr("greet", iv.reply_language), slot="consent")
     iv.current_slot = "consent"
     return iv
@@ -160,3 +160,59 @@ def process(s, iv: Interview, msg: Message, answer_status: str) -> bool:
         text = res.followup or tr("clarify", iv.reply_language) + qtext(slot, iv.reply_language)
         add_message(s, iv, "ai", text, slot=slot[0])
     return degraded
+
+
+SECTIONS = {"shop_type": "shop", "years_in_business": "shop", "daily_customers": "sales", "daily_sales": "sales",
+            "top_products": "sales", "rising_products": "market", "scarce_products": "market",
+            "payment_methods": "payment", "gives_credit": "payment", "challenges": "problems"}
+
+
+def summary(s, iv: Interview) -> list[dict]:
+    """Every question of this interview in order, with its answer and where it stands."""
+    st = states(s, iv)
+    latest = {e.slot: e for e in s.scalars(select(Extraction).where(Extraction.interview_id == iv.id).order_by(Extraction.created_at))}
+    flags: dict[str, list[ReviewItem]] = {}
+    for r in s.scalars(select(ReviewItem).where(ReviewItem.interview_id == iv.id)):
+        flags.setdefault(r.ref, []).append(r)
+    out = []
+    for slot in all_slots(st):
+        key, row, e = slot[0], st.get(slot[0]), latest.get(slot[0])
+        status = row.status if row else "pending"
+        if e is None and status in ("needs_review", "answered"):
+            status = "pending"
+        mine = flags.get(e.id, []) if e else []
+        if e and status in ("answered", "needs_review"):
+            if any(r.decision == "reject" for r in mine):
+                status = "rejected"
+            elif any(r.decision is None for r in mine):
+                status = "needs_review"
+            elif mine:
+                status = "answered"
+        product = key.split(".")[0] if "." in key else None
+        out.append({"slot": key, "section": product or SECTIONS[key], "question": qtext(slot, iv.reply_language),
+                    "status": status, "value": e.value if e else None, "quote": e.quote if e else None,
+                    "warnings": (e.warnings or []) if e else [],
+                    "reviews": [{"id": r.id, "rule": r.rule, "detail": r.detail, "decision": r.decision} for r in mine]})
+    return out
+
+
+FIXED_AFTER = {"top_products"}  # it decides which other questions exist
+MAX_CORRECTIONS = 30
+
+
+def correct(s, iv: Interview, slot_key: str, text: str, by_admin: bool) -> bool:
+    """A new answer to an old question. The earlier words and value stay; the newest value counts."""
+    st = states(s, iv)
+    slot = next((x for x in all_slots(st) if x[0] == slot_key), None)
+    if slot is None or slot_key not in st or slot_key in FIXED_AFTER:
+        return False
+    res, _ = extract(slot, [slot], text, iv.reply_language, iv.allow_ai and not by_admin, live=True)
+    f = next((x for x in res.facts if x.slot == slot_key), None)
+    if f is None:
+        return False
+    msg = add_message(s, iv, "user", text, input_mode="correction", language=detect_language(text), slot=slot_key)
+    s.add(Extraction(interview_id=iv.id, message_id=msg.id, slot=slot_key, value=f.value, quote=f.quote, confidence=f.confidence,
+                     status=f.status, warnings=f.warnings, provider=res.provider,
+                     source="researcher_corrected" if by_admin else "shopkeeper_reported"))
+    set_state(s, iv, slot_key, "answered" if f.status == "accepted" else "needs_review", f.value)
+    return True

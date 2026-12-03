@@ -8,7 +8,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from sqlalchemy import (JSON, Boolean, Float, ForeignKey, String, Text, UniqueConstraint,
-                        create_engine, event)
+                        create_engine, event, inspect, text)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -44,6 +44,17 @@ class Base(DeclarativeBase):
     pass
 
 
+class User(Base):
+    """A person who signed in with Google. Never sent to the AI."""
+    __tablename__ = "users"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=uid)
+    google_sub: Mapped[str] = mapped_column(String, unique=True)  # an email can change, this cannot
+    email: Mapped[str] = mapped_column(String)
+    name: Mapped[str] = mapped_column(String)
+    created_at: Mapped[str] = mapped_column(String, default=now)
+    last_login_at: Mapped[str | None] = mapped_column(String)
+
+
 class Interview(Base):
     __tablename__ = "interviews"
     id: Mapped[str] = mapped_column(String, primary_key=True, default=uid)
@@ -55,6 +66,10 @@ class Interview(Base):
     allow_ai: Mapped[bool] = mapped_column(Boolean, default=False)
     current_slot: Mapped[str | None] = mapped_column(String)
     is_sample: Mapped[bool] = mapped_column(Boolean, default=False)
+    user_id: Mapped[str | None] = mapped_column(String, index=True)  # empty: taken by the researcher
+    mode: Mapped[str | None] = mapped_column(String, default="text")  # text | voice
+    voice: Mapped[str | None] = mapped_column(String, default="female")  # female | male
+    excluded: Mapped[bool] = mapped_column(Boolean, default=False)  # a trial run: kept, but out of every figure
     started_at: Mapped[str] = mapped_column(String, default=now)
     completed_at: Mapped[str | None] = mapped_column(String)
 
@@ -132,5 +147,24 @@ class EtlRun(Base):
     finished_at: Mapped[str | None] = mapped_column(String)
 
 
+def _add_missing_columns() -> None:
+    """Additive only: new columns are appended and filled with their default. Nothing is dropped or changed."""
+    for table in Base.metadata.sorted_tables:
+        have = {c["name"] for c in inspect(engine).get_columns(table.name)}
+        for col in [c for c in table.columns if c.name not in have]:
+            with engine.begin() as conn:
+                guard = "IF NOT EXISTS " if engine.dialect.name == "postgresql" else ""
+                conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN {guard}{col.name} {col.type.compile(engine.dialect)}'))
+                if col.default is not None and col.default.is_scalar:
+                    conn.execute(table.update().where(col.is_(None)).values({col.name: col.default.arg}))
+
+
+_ready = False
+
+
 def init_db() -> None:
-    Base.metadata.create_all(engine)
+    global _ready
+    if not _ready:
+        Base.metadata.create_all(engine)
+        _add_missing_columns()
+        _ready = True

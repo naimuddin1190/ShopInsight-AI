@@ -1,44 +1,47 @@
 "use client";
 
-import { AudioLines, ChartColumn, LoaderCircle, LockKeyhole, ShieldCheck } from "lucide-react";
+import { AudioLines, ChartColumn, LoaderCircle, LockKeyhole, ShieldCheck, Store } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useState, type ReactNode } from "react";
-import { API, call, type Meta } from "@/lib/api";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { API, call, type Me, type Meta } from "@/lib/api";
+import { GoogleButton } from "./google";
+import { SessionContext } from "./session";
 import { LangSwitch, Logo } from "./shell";
 
-type State = "loading" | "in" | "out" | "down";
+type State = { kind: "loading" | "out" | "down" } | { kind: "in"; me: Me; meta: Meta };
+type Config = { google_client_id: string; demo: boolean };
+
 const probe = async (): Promise<State> => {
-  try { await call<Meta>("/meta"); return "in"; } catch (e) { return (e as Error).message === "401" ? "out" : "down"; }
+  try {
+    const me = await call<Me>("/auth/me");
+    return { kind: "in", me, meta: await call<Meta>("/meta") };
+  } catch (e) { return { kind: (e as Error).message === "401" ? "out" : "down" }; }
 };
 
 export function Gate({ children }: { children: ReactNode }) {
-  const t = useTranslations("login");
-  const ta = useTranslations("app");
-  const [state, setState] = useState<State>("loading");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const path = usePathname();
+  const router = useRouter();
+  const [state, setState] = useState<State>({ kind: "loading" });
+  const refresh = useCallback(() => probe().then(setState), []);
 
   useEffect(() => {
-    void probe().then(setState);
-    const out = () => setState("out");
+    void refresh();
+    const out = () => setState({ kind: "out" });
     window.addEventListener("login-required", out);
     return () => window.removeEventListener("login-required", out);
-  }, []);
+  }, [refresh]);
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await fetch(`${API}/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password }) });
-      if (r.ok) { setPassword(""); setState(await probe()); }
-      else setError(r.status === 401 ? t("wrong") : r.status === 429 ? t("many") : r.status === 503 ? t("notSet") : ta("error"));
-    } catch { setError(ta("error")); }
-    setBusy(false);
-  }
+  if (path === "/privacy") return <>{children}</>;
+  if (state.kind === "in" && path !== "/login") return <SessionContext value={{ me: state.me, meta: state.meta }}>{children}</SessionContext>;
+  return <Welcome state={state.kind === "in" ? "out" : state.kind} onRetry={() => { setState({ kind: "loading" }); void refresh(); }}
+    onIn={async () => { if (path === "/login") router.replace("/"); await refresh(); }} />;
+}
 
-  if (state === "in") return children;
+function Welcome({ state, onRetry, onIn }: { state: "loading" | "out" | "down"; onRetry: () => void; onIn: () => Promise<void> }) {
+  const t = useTranslations("login");
+  const ta = useTranslations("app");
   return (
     <div className="grid min-h-dvh flex-1 lg:grid-cols-2">
       <section className="night flex flex-col justify-between gap-8 p-6 text-white sm:p-10 lg:p-14">
@@ -50,20 +53,54 @@ export function Gate({ children }: { children: ReactNode }) {
               <li key={k} className="flex items-center gap-4"><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/10"><Icon className="size-5 text-emerald-300" /></span>{t(k)}</li>))}
           </ul>
         </div>
-        <div />
+        <Link href="/privacy" className="hidden text-sm text-emerald-50/70 underline-offset-4 hover:underline lg:block">{ta("privacy")}</Link>
       </section>
       <section className="grid place-items-center bg-white p-6 sm:p-10">
         {state === "loading" ? <div role="status" className="max-w-xs text-center text-muted"><LoaderCircle className="mx-auto mb-3 size-8 animate-spin text-brand" />{t("waking")}</div>
-          : state === "down" ? <div role="alert" className="max-w-xs text-center"><p className="mb-4">{ta("error")}</p><button className="btn" onClick={() => { setState("loading"); void probe().then(setState); }}>{ta("retry")}</button></div>
-          : <form onSubmit={submit} className="w-full max-w-sm space-y-5">
-            <div className="grid size-14 place-items-center rounded-2xl bg-brand-soft text-brand"><LockKeyhole className="size-6" /></div>
-            <div><h2 className="text-3xl font-bold">{t("title")}</h2><p className="mt-1 text-muted">{t("sub")}</p></div>
-            <label className="block"><span className="mb-1.5 block font-medium">{t("password")}</span>
-              <input className="field" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-            {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-2.5 text-sm text-red-800">{error}</p>}
-            <button className="btn w-full" disabled={busy || !password}>{busy && <LoaderCircle className="size-5 animate-spin" />}{t("go")}</button>
-          </form>}
+          : state === "down" ? <div role="alert" className="max-w-xs text-center"><p className="mb-4">{ta("error")}</p><button className="btn" onClick={onRetry}>{ta("retry")}</button></div>
+          : <Login onIn={onIn} />}
       </section>
+    </div>
+  );
+}
+
+function Login({ onIn }: { onIn: () => Promise<void> }) {
+  const t = useTranslations("login");
+  const ta = useTranslations("app");
+  const [cfg, setCfg] = useState<Config | null>(null);
+  const [admin, setAdmin] = useState(false);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { call<Config>("/auth/config").then(setCfg).catch(() => setCfg({ google_client_id: "", demo: false })); }, []);
+
+  async function send(path: string, body: unknown, messages: Record<number, string>) {
+    setBusy(true); setError(null);
+    try {
+      const r = await fetch(`${API}/auth/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      if (r.ok) { setPassword(""); await onIn(); } else setError(messages[r.status] ?? ta("error"));
+    } catch { setError(ta("error")); }
+    setBusy(false);
+  }
+
+  const Icon = admin ? LockKeyhole : Store;
+  return (
+    <div className="w-full max-w-sm space-y-6">
+      <div className="grid size-14 place-items-center rounded-2xl bg-brand-soft text-brand"><Icon className="size-6" /></div>
+      <div><h2 className="text-3xl font-bold">{admin ? t("adminTitle") : t("title")}</h2><p className="mt-1 text-muted">{admin ? t("adminSub") : t("sub")}</p></div>
+      {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-2.5 text-sm text-red-800">{error}</p>}
+      {admin ? (
+        <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); void send("login", { password }, { 401: t("wrong"), 429: t("many"), 503: t("notSet") }); }}>
+          <label className="block"><span className="mb-1.5 block font-medium">{t("password")}</span>
+            <input className="field" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+          <button className="btn w-full" disabled={busy || !password}>{busy && <LoaderCircle className="size-5 animate-spin" />}{t("go")}</button>
+        </form>
+      ) : !cfg || busy ? <LoaderCircle className="size-6 animate-spin text-brand" />
+        : cfg.google_client_id ? <div className="space-y-4">
+          <GoogleButton clientId={cfg.google_client_id} onBlocked={() => setError(t("googleBlocked"))} onToken={(credential) => void send("google", { credential }, { 401: t("googleFail"), 403: t("googleFail") })} />
+          <p className="text-sm text-muted">{t("agree")} <Link href="/privacy" className="text-brand underline underline-offset-4">{ta("privacy")}</Link></p></div>
+          : <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950">{t("googleOff")}</p>}
+      <button className="text-sm text-muted underline-offset-4 hover:underline" onClick={() => { setAdmin(!admin); setError(null); }}>{admin ? t("userLink") : t("adminLink")}</button>
     </div>
   );
 }
