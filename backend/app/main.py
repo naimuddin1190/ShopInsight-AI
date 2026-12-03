@@ -1,0 +1,257 @@
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import os
+from contextlib import asynccontextmanager
+from typing import Literal
+
+from dotenv import load_dotenv
+
+from .db import DATA, ROOT, Extraction, EtlRun, Interview, Message, ReviewItem, Session, engine
+
+load_dotenv(ROOT / ".env")
+
+import pandas as pd
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select, text
+
+from pipeline import etl
+
+from . import catalog as c
+from . import engine as eng
+
+
+@asynccontextmanager
+async def lifespan(_):
+    etl.ensure_tables()
+    yield
+
+
+app = FastAPI(title="ShopInsight AI (demo)", version="0.1", lifespan=lifespan)
+# Demo has no login: bind to localhost only.
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+                   allow_methods=["GET", "POST"], allow_headers=["content-type"])
+P = "/api/v1"
+
+
+class StartIn(BaseModel):
+    shop_name: str = Field(min_length=1, max_length=120)
+    district: str
+    language_mode: Literal["bn", "en", "auto"] = "auto"
+    allow_ai: bool = False
+    allow_voice: bool = False
+    is_adult: bool
+
+
+class TurnIn(BaseModel):
+    client_turn_id: str = Field(min_length=8, max_length=64)
+    text: str = Field(default="", max_length=1000)
+    stt_draft: str | None = Field(default=None, max_length=1000)
+    input_mode: Literal["text", "voice"] = "text"
+    answer_status: Literal["answered", "unknown", "not_applicable", "skipped", "refused"] = "answered"
+
+
+class DecisionIn(BaseModel):
+    decision: Literal["accept", "reject"]
+
+
+def view(s, iv: Interview, degraded=False) -> dict:
+    msgs = s.scalars(select(Message).where(Message.interview_id == iv.id).order_by(Message.seq))
+    return {"id": iv.id, "status": iv.status, "shop_name": iv.shop_name, "district": iv.district,
+            "reply_language": iv.reply_language, "allow_ai": iv.allow_ai, "is_sample": iv.is_sample,
+            "started_at": iv.started_at, "progress": eng.progress(s, iv), "ai_degraded": degraded,
+            "messages": [{"id": m.id, "role": m.role, "text": m.text, "stt_draft": m.stt_draft,
+                          "input_mode": m.input_mode, "language": m.language} for m in msgs]}
+
+
+def get_iv(s, iid: str) -> Interview:
+    iv = s.get(Interview, iid)
+    if not iv:
+        raise HTTPException(404, "interview_not_found")
+    return iv
+
+
+@app.get(P + "/meta")
+def meta():
+    return {"ai_configured": bool(os.getenv("GEMINI_API_KEY")),
+            "districts": [{"key": k, "bn": v[0], "en": v[1]} for k, v in c.DISTRICTS.items()]}
+
+
+@app.post(P + "/interviews", status_code=201)
+def create(body: StartIn):
+    if body.district not in c.DISTRICTS:
+        raise HTTPException(422, "unknown_district")
+    if not body.is_adult:
+        raise HTTPException(422, "adult_required")
+    with Session() as s:
+        iv = eng.start(s, body.shop_name.strip(), body.district, body.language_mode, body.allow_ai, body.allow_voice)
+        s.commit()
+        return view(s, iv)
+
+
+@app.get(P + "/interviews")
+def list_interviews(include_sample: bool = False):
+    with Session() as s:
+        q = select(Interview).order_by(Interview.started_at.desc()).limit(200)
+        if not include_sample:
+            q = q.where(Interview.is_sample.is_(False))
+        return [{"id": i.id, "shop_name": i.shop_name, "district": i.district, "status": i.status,
+                 "started_at": i.started_at, "is_sample": i.is_sample} for i in s.scalars(q)]
+
+
+@app.get(P + "/interviews/{iid}")
+def detail(iid: str):
+    with Session() as s:
+        d = view(s, get_iv(s, iid))
+        d["extractions"] = [{"slot": e.slot, "value": e.value, "quote": e.quote, "status": e.status,
+                             "warnings": e.warnings, "provider": e.provider, "confidence": e.confidence}
+                            for e in s.scalars(select(Extraction).where(Extraction.interview_id == iid).order_by(Extraction.created_at))]
+        return d
+
+
+@app.post(P + "/interviews/{iid}/turns")
+def turn(iid: str, body: TurnIn):
+    with Session() as s:
+        iv = get_iv(s, iid)
+        old = s.scalar(select(Message).where(Message.interview_id == iid, Message.client_turn_id == body.client_turn_id))
+        if old:
+            if old.text != body.text.strip():
+                raise HTTPException(409, "turn_id_reused")
+            later = s.scalar(select(func.count()).select_from(Message).where(Message.interview_id == iid, Message.seq > old.seq))
+            if later:
+                return view(s, iv)
+            return _process(s, iv, old, body.answer_status)  # a crash happened after the raw save
+        if iv.status not in ("consent", "asking"):
+            raise HTTPException(409, "interview_closed")
+        txt = body.text.strip()
+        if body.answer_status == "answered" and not txt:
+            raise HTTPException(422, "empty_answer")
+        msg = eng.save_answer(s, iv, txt, body.client_turn_id, body.input_mode, body.stt_draft, body.answer_status)
+        s.commit()  # raw answer is safe before any AI call
+        return _process(s, iv, msg, body.answer_status)
+
+
+def _process(s, iv, msg, status):
+    degraded = eng.process(s, iv, msg, status)
+    s.commit()
+    if iv.status == "completed":
+        etl.run()
+    return view(s, iv, degraded)
+
+
+@app.get(P + "/interviews/{iid}/messages/{mid}/audio")
+async def audio(iid: str, mid: str):
+    with Session() as s:
+        m = s.get(Message, mid)
+        if not m or m.interview_id != iid or m.role != "ai":
+            raise HTTPException(404, "not_found")
+        t = m.text
+    bn = any("ঀ" <= ch <= "৿" for ch in t)
+    voice = "bn-BD-NabanitaNeural" if bn else "en-US-JennyNeural"
+    folder = DATA / "tts"
+    folder.mkdir(exist_ok=True)
+    path = folder / (hashlib.sha256(f"{voice}|{t}".encode()).hexdigest() + ".mp3")
+    if not path.exists():
+        import asyncio
+
+        import edge_tts
+        tmp = path.with_suffix(f".{mid}.part")
+        try:
+            await asyncio.wait_for(edge_tts.Communicate(t, voice).save(str(tmp)), 15)
+            tmp.replace(path)
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            raise HTTPException(503, "tts_unavailable")
+    return FileResponse(path, media_type="audio/mpeg")
+
+
+def q(sql: str, **kw) -> list[dict]:
+    df = pd.read_sql(text(sql), engine, params=kw)
+    return df.astype(object).where(df.notna(), None).to_dict("records")
+
+
+@app.get(P + "/analytics")
+def analytics(include_sample: bool = False):
+    f = {"smp": 1 if include_sample else 0}
+    w = "is_sample <= :smp"
+    with Session() as s:
+        ivs = s.scalars(select(Interview) if include_sample else select(Interview).where(Interview.is_sample.is_(False))).all()
+        ids = {i.id for i in ivs}
+        pending = [x for x in s.scalars(select(ReviewItem).where(ReviewItem.decision.is_(None))) if x.interview_id in ids]
+    responses = lambda topic: q(f"select option_key as key, count(distinct shop_key) as shops from fact_market_response "
+                                f"where topic=:t and {w} group by option_key order by shops desc, key", t=topic, **f)
+    fi = q(f"select count(distinct shop_key) as shops, count(distinct location_key) as locations, "
+           f"sum(answered_slots)*1.0/nullif(sum(total_slots),0) as completeness from fact_interview where {w}", **f)[0]
+    raw = pd.read_sql(text(f"select * from fact_product_price where {w}"), engine, params=f)
+    prices, geo = [], []
+    if len(raw):
+        # One (latest) price per shop, product, unit and type, so repeat visits are not double-counted.
+        raw = raw.sort_values("date_key").drop_duplicates(["shop_key", "product_key", "unit", "price_type"], keep="last")
+        for (p, u), g in raw.groupby(["product_key", "unit"]):
+            sell, buy = g[g.price_type == "selling"], g[g.price_type == "purchase"]
+            prices.append({"key": p, "unit": u, "selling": float(sell.price_mid.median()) if len(sell) else None,
+                           "purchase": float(buy.price_mid.median()) if len(buy) else None,
+                           "n_selling": len(sell), "n_purchase": len(buy),
+                           "estimated": int(g.is_estimated.sum())})
+        for (p, u, l), g in raw[raw.price_type == "selling"].groupby(["product_key", "unit", "location_key"]):
+            geo.append({"product": p, "unit": u, "district": l, "median": float(g.price_mid.median()),
+                        "min": float(g.price_min.min()), "max": float(g.price_max.max()), "n": len(g)})
+    return {"overview": {"interviews": len(ivs), "completed": sum(i.status == "completed" for i in ivs),
+                         "open": sum(i.status in ("consent", "asking") for i in ivs),
+                         "declined": sum(i.status == "declined" for i in ivs), "shops": fi["shops"],
+                         "locations": fi["locations"], "completeness": fi["completeness"], "review": len(pending)},
+            "popular": responses("popular"), "rising": responses("rising"), "scarce": responses("scarce"),
+            "payments": responses("payment"), "challenges": responses("challenge"), "credit": responses("credit"),
+            "districts": q(f"select location_key as key, count(distinct shop_key) as shops from fact_interview where {w} "
+                           "group by location_key order by shops desc, key", **f),
+            "prices": sorted(prices, key=lambda x: -x["n_selling"]), "geo": geo,
+            "labels": {k: {"bn": v[0], "en": v[1]} for cat in (c.PRODUCTS, c.CHALLENGES, c.SHOP_TYPES, c.DISTRICTS, c.PAYMENTS)
+                       for k, v in cat.items()}}
+
+
+@app.get(P + "/etl/runs")
+def runs():
+    with Session() as s:
+        return [{"id": r.id, "status": r.status, "steps": r.steps, "error": r.error, "started_at": r.started_at}
+                for r in s.scalars(select(EtlRun).order_by(EtlRun.started_at.desc()).limit(10))]
+
+
+@app.post(P + "/etl/trigger")
+def trigger():
+    return etl.run()
+
+
+@app.get(P + "/review-items")
+def review(include_sample: bool = False):
+    with Session() as s:
+        stmt = select(ReviewItem, Interview).join(Interview, Interview.id == ReviewItem.interview_id).where(ReviewItem.decision.is_(None))
+        if not include_sample:
+            stmt = stmt.where(Interview.is_sample.is_(False))
+        return [{"id": r.id, "rule": r.rule, "detail": r.detail, "shop_name": i.shop_name, "interview_id": i.id,
+                 "is_sample": i.is_sample} for r, i in s.execute(stmt)]
+
+
+@app.post(P + "/review-items/{rid}/decision")
+def decision(rid: str, body: DecisionIn):
+    if not etl.decide(rid, body.decision):
+        raise HTTPException(404, "not_found")
+    etl.run()
+    return {"ok": True}
+
+
+@app.get(P + "/reports/prices.csv")
+def prices_csv(include_sample: bool = False):
+    rows = q("select f.date_key, l.district_en, p.name_en, p.name_bn, f.price_type, f.unit, f.price_min, f.price_max, "
+             "f.is_estimated, f.is_sample from fact_product_price f join dim_product p using(product_key) "
+             "join dim_location l using(location_key) where f.is_sample <= :smp order by 1,2,3", smp=int(include_sample))
+    buf = io.StringIO()
+    wr = csv.DictWriter(buf, fieldnames=list(rows[0]) if rows else ["date_key"])
+    wr.writeheader()
+    wr.writerows(rows)
+    return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"content-disposition": "attachment; filename=shopinsight-prices.csv"})

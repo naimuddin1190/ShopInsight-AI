@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+sqlalchemy
+pydantic
+pandas
+edge-tts
+google-genai
+python-dotenv
+httpx
+pytest
