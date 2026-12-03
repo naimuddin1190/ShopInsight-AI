@@ -157,6 +157,9 @@ def _add_missing_columns() -> None:
                 conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN {guard}{col.name} {col.type.compile(engine.dialect)}'))
                 if col.default is not None and col.default.is_scalar:
                     conn.execute(table.update().where(col.is_(None)).values({col.name: col.default.arg}))
+                if (table.name, col.name) == ("interviews", "mode"):  # older interviews: say how they were really given
+                    conn.execute(text("UPDATE interviews SET mode = 'voice' WHERE id IN "
+                                      "(SELECT interview_id FROM messages WHERE input_mode IN ('voice', 'live'))"))
 
 
 _ready = False
