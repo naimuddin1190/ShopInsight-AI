@@ -25,6 +25,7 @@ from . import auth
 from . import catalog as c
 from . import engine as eng
 from . import live
+from . import profile as profiles
 from . import voice as voice_clips
 from .auth import Me, require, require_admin
 
@@ -40,6 +41,7 @@ async def lifespan(_):
 app = FastAPI(title="ShopInsight AI (demo)", version="0.2", lifespan=lifespan,
               **({"docs_url": None, "redoc_url": None, "openapi_url": None} if auth.HOSTED else {}))
 app.include_router(auth.router)
+app.include_router(profiles.router)  # each route checks the person itself
 # Every data route goes on one of these two, so none can be left unprotected.
 api = APIRouter(dependencies=[Depends(require)])  # signed-in people, each limited to their own interviews
 admin = APIRouter(dependencies=[Depends(require_admin)])  # the researcher only
@@ -487,7 +489,8 @@ def delete_interview(iid: str, me: Me = Depends(require)):
 def users():
     with Session() as s:
         n = dict(s.execute(select(Interview.user_id, func.count()).group_by(Interview.user_id)).all())
-        return [{"id": u.id, "name": u.name, "email": u.email, "created_at": u.created_at, "last_login_at": u.last_login_at,
+        pics = dict(s.execute(select(profiles.UserPhoto.user_id, profiles.UserPhoto.version)).all())
+        return [{"id": u.id, "name": u.name, "email": u.email, "photo": pics.get(u.id), "created_at": u.created_at, "last_login_at": u.last_login_at,
                  "interviews": n.get(u.id, 0)} for u in s.scalars(select(User).order_by(User.created_at.desc()).limit(500))]
 
 

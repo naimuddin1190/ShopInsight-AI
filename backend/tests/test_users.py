@@ -187,13 +187,16 @@ def test_old_database_gets_the_new_columns(tmp_path, monkeypatch):
 def test_demo_login_is_localhost_only(monkeypatch):
     with TestClient(app) as c:
         monkeypatch.setenv("AUTH_DISABLED", "0")
-        assert c.post(P + "/auth/demo").status_code == 404
+        assert c.post(P + "/auth/demo", json={}).status_code == 404
         monkeypatch.setenv("AUTH_DISABLED", "1")
-        assert c.get(P + "/auth/me").json()["role"] == "admin"
-        c.post(P + "/auth/demo")
+        monkeypatch.setattr(auth, "AUTO_ADMIN", False)
+        assert c.get(P + "/auth/me").status_code == 401  # nobody is admin without signing in, not even on localhost
+        c.post(P + "/auth/demo", json={})
         assert c.get(P + "/auth/me").json()["role"] == "user" and c.get(P + "/users").status_code == 403
         c.post(P + "/auth/logout")
-        assert c.get(P + "/auth/me").json()["role"] == "admin"
+        assert c.get(P + "/auth/me").status_code == 401 and c.get(P + "/users").status_code == 401
+        c.post(P + "/auth/demo", json={"role": "admin"})
+        assert c.get(P + "/users").status_code == 200 and c.get(P + "/profile").status_code == 403
 
 
 def test_a_person_can_correct_their_own_answer(person):

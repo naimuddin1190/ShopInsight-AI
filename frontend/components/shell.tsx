@@ -1,12 +1,14 @@
 "use client";
 
-import { Languages, LayoutDashboard, ListChecks, LogOut, Mic, Store, UserRoundCog, type LucideIcon } from "lucide-react";
+import { Languages, LayoutDashboard, ListChecks, LogOut, Mic, Store, type LucideIcon } from "lucide-react";
 import { NextIntlClientProvider, useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { Avatar } from "./avatar";
 import { Gate } from "./gate";
 import { useSession } from "./session";
+import { photoUrl } from "@/lib/api";
 import bn from "@/locales/bn.json";
 import en from "@/locales/en.json";
 
@@ -50,8 +52,8 @@ export function LangSwitch({ className = "btn-ghost" }: { className?: string }) 
   return <button data-lang-switch onClick={() => setLocale(locale === "bn" ? "en" : "bn")} className={className}><Languages className="size-4" /><span className="max-[400px]:text-xs">{t("switch")}</span></button>;
 }
 
-async function leave(path: string) {
-  await fetch(`/api/v1/auth/${path}`, { method: "POST" }).catch(() => {});
+export async function leave() {
+  await fetch("/api/v1/auth/logout", { method: "POST" }).catch(() => {});
   // eslint-disable-next-line @next/next/no-location-assign-relative-destination
   location.assign("/"); // a full load, so nothing of the previous person stays in memory
 }
@@ -69,9 +71,9 @@ function Header() {
         <nav className="order-last flex w-full gap-1 rounded-2xl bg-canvas p-1 md:order-none md:w-auto">
           {links.map(([href, label, Icon]) => <Link key={href} href={href} aria-current={active(href) ? "page" : undefined} className={`flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition md:flex-none ${active(href) ? "bg-white text-brand shadow-sm" : "text-muted hover:text-ink"}`}><Icon className="size-4" />{label}</Link>)}
         </nav>
-        {me.demo && <button className="btn-ghost !px-2.5" title={me.role === "admin" ? t("asUser") : t("asAdmin")} aria-label={me.role === "admin" ? t("asUser") : t("asAdmin")} onClick={() => void leave(me.role === "admin" ? "demo" : "logout")}><UserRoundCog className="size-5" /><span className="hidden sm:inline">{me.role === "admin" ? t("asUser") : t("asAdmin")}</span></button>}
-        <LangSwitch />
-        {!me.demo && <button className="btn-ghost !px-2.5" aria-label={t("logout")} title={me.email ? `${me.email} · ${t("logout")}` : t("logout")} onClick={() => void leave("logout")}><LogOut className="size-5" /></button>}
+        <LangSwitch className="btn-ghost max-sm:!px-2.5 max-sm:[&>span]:sr-only" />
+        {me.email && <Link href="/profile" aria-label={t("profile")} title={`${me.name} · ${me.email}`} aria-current={path === "/profile" ? "page" : undefined} className="rounded-full ring-2 ring-transparent transition hover:ring-brand aria-[current]:ring-brand"><Avatar src={photoUrl(me.photo)} name={me.name} /></Link>}
+        <button data-logout className="btn-ghost max-sm:!px-2.5" aria-label={t("logout")} title={t("logout")} onClick={() => void leave()}><LogOut className="size-5" /><span className="hidden sm:inline">{t("logout")}</span></button>
       </div>
     </header>
   );

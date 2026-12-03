@@ -13,6 +13,7 @@ import secrets
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
@@ -26,6 +27,7 @@ log = logging.getLogger("auth")
 COOKIE = "si_session"
 HOURS = {"admin": 12, "user": 24 * 7}
 HOSTED = bool(os.getenv("RENDER"))
+AUTO_ADMIN = False  # only the tests switch this on
 _fails: list[float] = []
 
 
@@ -35,6 +37,7 @@ class AuthSession(Base):
     expires_at: Mapped[str]
     role: Mapped[str | None]  # rows from before roles existed have none and no longer count
     user_id: Mapped[str | None]
+    google_at: Mapped[str | None]  # when Google last vouched for the person in this session
 
 
 @dataclass(frozen=True)
@@ -48,7 +51,7 @@ class Me:
 
 
 def disabled() -> bool:
-    # Only for a localhost run; a hosted server can never turn login off.
+    # Localhost only: offers demo logins. A hosted server never does.
     return os.getenv("AUTH_DISABLED") == "1" and not HOSTED
 
 
@@ -76,7 +79,7 @@ def require(request: Request) -> Me:
             row = s.get(AuthSession, _h(token))
             if row and row.expires_at > _now() and (row.role == "admin" or (row.role == "user" and row.user_id)):
                 return Me(row.role, row.user_id)
-    if disabled():
+    if AUTO_ADMIN and disabled():
         return Me("admin")
     raise HTTPException(401, "login_required")
 
@@ -87,11 +90,11 @@ def require_admin(me: Me = Depends(require)) -> Me:
     return me
 
 
-def _open(response: Response, role: str, user_id: str | None = None) -> None:
+def _open(response: Response, role: str, user_id: str | None = None, google: bool = False) -> None:
     token = secrets.token_urlsafe(32)
     with Session() as s:
         s.execute(delete(AuthSession).where(AuthSession.expires_at < _now()))
-        s.add(AuthSession(token_hash=_h(token), role=role, user_id=user_id,
+        s.add(AuthSession(token_hash=_h(token), role=role, user_id=user_id, google_at=_now() if google else None,
                           expires_at=(datetime.now(timezone.utc) + timedelta(hours=HOURS[role])).isoformat()))
         s.commit()
     response.set_cookie(COOKIE, token, max_age=HOURS[role] * 3600, httponly=True, samesite="lax", secure=HOSTED, path="/")
@@ -118,7 +121,9 @@ def config():
 def whoami(me: Me = Depends(require)):
     with Session() as s:
         u = s.get(User, me.user_id) if me.user_id else None
-        return {"role": me.role, "name": u.name if u else None, "email": u.email if u else None, "demo": disabled()}
+        from .profile import photo_version
+        return {"role": me.role, "name": u.name if u else None, "email": u.email if u else None,
+                "photo": photo_version(s, u.id) if u else None}
 
 
 @router.post("/login")
@@ -160,18 +165,19 @@ def _upsert(sub: str, email: str, name: str) -> str:
         if u is None:
             u = User(google_sub=sub)
             s.add(u)
-        u.email, u.name, u.last_login_at = email, name, _now()
+        u.email, u.last_login_at = email, _now()
+        if not u.custom_name:
+            u.name = name
         s.commit()
         return u.id
 
 
-@router.post("/google")
-def google(body: GoogleIn, response: Response):
+def google_identity(credential: str) -> dict:
     if not client_id():
         raise HTTPException(503, "google_not_configured")
     from google.auth.exceptions import GoogleAuthError, TransportError
     try:
-        info = verify_google(body.credential)
+        info = verify_google(credential)
     except TransportError:
         raise HTTPException(503, "google_unreachable")
     except (ValueError, GoogleAuthError) as e:
@@ -180,23 +186,37 @@ def google(body: GoogleIn, response: Response):
     email = (info.get("email") or "").lower()
     if not info.get("sub") or not email or info.get("email_verified") is not True:
         raise HTTPException(403, "email_not_verified")
+    return info
+
+
+@router.post("/google")
+def google(body: GoogleIn, response: Response):
+    info = google_identity(body.credential)
+    email = info["email"].lower()
     who = (info["sub"], email, (info.get("name") or email.split("@")[0])[:120])
     try:
         uid = _upsert(*who)
     except IntegrityError:  # two tabs created the same person at once
         uid = _upsert(*who)
     role = "admin" if _owns_email(info) and email in admin_emails() else "user"
-    _open(response, role, uid)
+    _open(response, role, uid, google=True)
     return {"ok": True, "role": role}
 
 
+class DemoIn(BaseModel):
+    role: Literal["admin", "user"] = "user"
+
+
 @router.post("/demo")
-def demo(response: Response):
-    """Localhost only: look at the site as an ordinary user without Google."""
+def demo(body: DemoIn, response: Response):
+    """Localhost only: look at the site as a user or as the admin without Google."""
     if not disabled():
         raise HTTPException(404, "not_found")
-    _open(response, "user", _upsert("localhost-demo", "demo@example.test", "ডেমো ইউজার"))
-    return {"ok": True, "role": "user"}
+    if body.role == "admin":
+        _open(response, "admin")
+    else:
+        _open(response, "user", _upsert("localhost-demo", "demo@example.test", "ডেমো ইউজার"), google=True)
+    return {"ok": True, "role": body.role}
 
 
 @router.post("/logout")

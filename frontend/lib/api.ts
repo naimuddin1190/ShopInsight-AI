@@ -1,6 +1,8 @@
 export const API = "/api/v1";
 
-export type Me = { role: "admin" | "user"; name: string | null; email: string | null; demo: boolean };
+export type Me = { role: "admin" | "user"; name: string | null; email: string | null; photo: string | null };
+export type Profile = { name: string; email: string; created_at: string; last_login_at: string | null; has_password: boolean; password_at: string | null; photo: string | null; fresh: boolean; can_password: boolean; interviews: number; devices: number };
+export const photoUrl = (version: string | null, user?: string) => (version ? `${API}/${user ? `users/${user}` : "profile"}/photo?v=${version}` : null);
 export type Voice = "female" | "male";
 export type Mode = "voice" | "text";
 export type Msg = { id: string; role: "ai" | "user"; text: string; stt_draft?: string | null; input_mode?: string | null; created_at: string };
@@ -27,7 +29,7 @@ export type Analytics = {
 };
 export type Run = { id: string; status: "success" | "failed" | "running"; steps: { name: string; rows_in: number; rows_out: number; review: number }[]; started_at: string };
 export type Review = { id: string; rule: string; detail: string; slot: string | null; shop_name: string; interview_id: string; is_sample: boolean };
-export type Account = { id: string; name: string; email: string; created_at: string; last_login_at: string | null; interviews: number };
+export type Account = { id: string; name: string; email: string; created_at: string; last_login_at: string | null; interviews: number; photo: string | null };
 
 /** The HTTP status, or "network", is the message. */
 export async function call<T>(path: string, body?: unknown): Promise<T> {

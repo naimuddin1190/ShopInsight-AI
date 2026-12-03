@@ -51,6 +51,9 @@ class User(Base):
     google_sub: Mapped[str] = mapped_column(String, unique=True)  # an email can change, this cannot
     email: Mapped[str] = mapped_column(String)
     name: Mapped[str] = mapped_column(String)
+    custom_name: Mapped[bool] = mapped_column(Boolean, default=False)  # chosen here, not taken from Google
+    password_hash: Mapped[str | None] = mapped_column(String)
+    password_at: Mapped[str | None] = mapped_column(String)
     created_at: Mapped[str] = mapped_column(String, default=now)
     last_login_at: Mapped[str | None] = mapped_column(String)
 
