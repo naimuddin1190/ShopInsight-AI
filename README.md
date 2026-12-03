@@ -24,7 +24,7 @@ AI দোকানদারের সাথে বাংলায় কথা �
 
 ## Planned stack
 
-Next.js, TypeScript, Tailwind, shadcn/ui, Recharts, next-intl · FastAPI, Pydantic, SQLAlchemy, Alembic · PostgreSQL · Gemini API behind a provider-independent layer · Whisper (STT), edge-tts (TTS) · Pandas, Prefect.
+Next.js, TypeScript, Tailwind, shadcn/ui, next-intl · FastAPI, Pydantic, SQLAlchemy, Alembic · PostgreSQL · Gemini API behind a provider-independent layer · Whisper (STT), edge-tts (TTS) · Pandas, Prefect.
 
 Setup, run and test instructions will be added as each part is built and tested.
 

@@ -88,7 +88,7 @@ def test_full_interview_to_warehouse(client):
         assert r.status_code == 200, (a, r.text)
     d = client.get(f"{P}/interviews/{iid}").json()
     assert d["status"] == "completed"
-    assert any(m["text"] == "মিনিকেট চাল এখন প্রতি কেজি কত টাকায় বিক্রি করছেন?" for m in d["messages"])
+    assert any(m["text"].endswith("মিনিকেট চাল এখন প্রতি কেজি কত টাকায় বিক্রি করছেন?") for m in d["messages"])
     assert len({m["text"] for m in d["messages"] if m["role"] == "ai"}) == sum(m["role"] == "ai" for m in d["messages"])
     a = client.get(P + "/analytics").json()
     rice = next(x for x in a["prices"] if x["key"] == "rice")
@@ -117,7 +117,7 @@ def test_decline_clarify_skip_empty(client):
 
 def test_english_mode(client):
     iid = start(client, language_mode="en")
-    assert say(client, iid, "yes").json()["messages"][-1]["text"].startswith("What type")
+    assert say(client, iid, "yes").json()["messages"][-1]["text"].endswith("What type of shop do you have?")
 
 
 def test_etl_idempotent_and_sample_isolated(client):

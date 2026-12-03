@@ -18,6 +18,8 @@ T = {
     "done": ("অনেক ধন্যবাদ! আপনার দেওয়া তথ্য গবেষণায় খুব কাজে লাগবে।", "Thank you very much! Your answers will help our research."),
     "clarify": ("দুঃখিত, ঠিক বুঝতে পারিনি। আরেকটু পরিষ্কার করে বলবেন? ", "Sorry, I did not quite get that. Could you say it more clearly? "),
 }
+# A short, neutral reaction makes the exchange sound like a conversation. It never repeats a value back.
+ACKS = (("আচ্ছা।", "Okay."), ("বুঝলাম।", "I see."), ("জি, ধন্যবাদ।", "Got it, thank you."), ("ঠিক আছে।", "All right."))
 RESOLVED = {"answered", "needs_review", "unknown", "not_applicable", "skipped", "refused"}
 SPECIAL = {"unknown", "not_applicable", "skipped", "refused"}
 
@@ -66,10 +68,11 @@ def start(s, shop_name: str, district: str, mode: str, allow_ai: bool, voice: bo
 
 def ask_next(s, iv: Interview) -> None:
     st = states(s, iv)
+    ack = ACKS[progress(s, iv)["resolved"] % len(ACKS)][iv.reply_language == "en"]
     for slot in all_slots(st):
         if slot[0] not in st or st[slot[0]].status not in RESOLVED:
             iv.current_slot = slot[0]
-            add_message(s, iv, "ai", qtext(slot, iv.reply_language), slot=slot[0])
+            add_message(s, iv, "ai", f"{ack} {qtext(slot, iv.reply_language)}", slot=slot[0])
             return
     iv.status, iv.current_slot, iv.completed_at = "completed", None, now()
     add_message(s, iv, "ai", tr("done", iv.reply_language))

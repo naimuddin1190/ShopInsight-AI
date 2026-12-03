@@ -1,20 +1,14 @@
 "use client";
 
+import { AudioLines, ChartColumn, CircleCheck, Keyboard, LoaderCircle, Mic, Pause, Play, Plus, RotateCcw, Send, TriangleAlert, Volume2, VolumeX } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { API, call, type Analytics, type Extraction, type Interview } from "@/lib/api";
+import { useEffect, useRef, useState } from "react";
+import { call, type Analytics, type Extraction, type Interview } from "@/lib/api";
+import { useLive, type Phase, type Spoken } from "./live";
 import { useFmt } from "./shell";
 
-type RecEvent = { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> };
-type Rec = {
-  lang: string; continuous: boolean; interimResults: boolean; start(): void; stop(): void; abort(): void;
-  onresult: ((e: RecEvent) => void) | null; onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null;
-};
-const recCtor = () => {
-  const w = window as unknown as Record<string, (new () => Rec) | undefined>;
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition;
-};
+const HINT = { speaking: "hSpeaking", listening: "hListening", thinking: "hThinking", paused: "hPaused" } as const;
 
 export function Chat({ initial, voice, aiConfigured, onNew }: { initial: Interview; voice: boolean; aiConfigured: boolean; onNew: () => void }) {
   const t = useTranslations("chat");
@@ -22,145 +16,132 @@ export function Chat({ initial, voice, aiConfigured, onNew }: { initial: Intervi
   const { n } = useFmt();
   const [iv, setIv] = useState(initial);
   const [text, setText] = useState("");
-  const [draft, setDraft] = useState<string | null>(null);
+  const [typing, setTyping] = useState(!voice);
   const [busy, setBusy] = useState(false);
-  const [listening, setListening] = useState(false);
   const [sound, setSound] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
-  const [micLang, setMicLang] = useState(initial.reply_language === "en" ? "en-US" : "bn-BD");
-  const rec = useRef<Rec | null>(null);
-  const audio = useRef<HTMLAudioElement | null>(null);
+  const [lang, setLang] = useState(initial.reply_language === "en" ? "en-US" : "bn-BD");
   const pending = useRef<{ id: string; key: string } | null>(null);
-  const end = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLDivElement>(null);
   const last = iv.messages.findLast((m) => m.role === "ai");
   const open = iv.status === "consent" || iv.status === "asking";
 
-  const play = useCallback(async (mid: string, words: string) => {
-    audio.current?.pause();
-    window.speechSynthesis?.cancel();
-    const a = new Audio(`${API}/interviews/${initial.id}/messages/${mid}/audio`);
-    audio.current = a;
-    try { await a.play(); } catch (e) {
-      if ((e as Error).name === "AbortError") return;
-      const want = /[ঀ-৿]/.test(words) ? "bn" : "en";
-      const v = window.speechSynthesis?.getVoices().find((x) => x.lang.startsWith(want));
-      if (v && audio.current === a) {
-        const u = new SpeechSynthesisUtterance(words);
-        u.voice = v; u.lang = v.lang;
-        window.speechSynthesis.speak(u);
-      } else setNotice(t("ttsFail"));
-    }
-  }, [initial.id, t]);
-
-  const lastId = last?.id, lastText = last?.text;
-  useEffect(() => {
-    end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-    if (sound && lastId && lastText) void play(lastId, lastText);
-    return () => { audio.current?.pause(); window.speechSynthesis?.cancel(); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastId]);
-  useEffect(() => () => rec.current?.abort(), []);
-
-  function mic() {
-    if (listening) { rec.current?.stop(); return; }
-    const C = recCtor();
-    if (!C) { setNotice(t("micUnsupported")); return; }
-    audio.current?.pause();
-    window.speechSynthesis?.cancel();
-    setNotice(null);
-    const r = new C();
-    rec.current = r;
-    r.lang = micLang; r.continuous = true; r.interimResults = true;
-    const base = text.trim();
-    let heard = "", failed = false;
-    r.onresult = (e) => {
-      heard = Array.from(e.results).map((x) => x[0].transcript).join("").trim();
-      setText([base, heard].filter(Boolean).join(" "));
-    };
-    r.onerror = (e) => {
-      if (e.error === "aborted") return;
-      failed = true;
-      setNotice(t(e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture" ? "micDenied" : e.error === "no-speech" ? "micEmpty" : "micNetwork"));
-    };
-    r.onend = () => {
-      clearTimeout(cap);
-      setListening(false);
-      if (heard) { setDraft((d) => [d, heard].filter(Boolean).join(" ")); setNotice(t("review")); }
-      else if (!failed) setNotice(t("micEmpty"));
-    };
-    const cap = setTimeout(() => r.stop(), 60_000);
-    try { r.start(); setListening(true); } catch { clearTimeout(cap); setNotice(t("micNetwork")); }
-  }
-
-  async function send(status = "answered") {
-    const words = status === "answered" ? text.trim() : "";
-    if (busy || listening || (status === "answered" && !words)) return;
-    const key = `${lastId}|${status}|${words}`;
+  /** Saves one answer. A resend of the same answer reuses its turn id, so it is never stored twice. */
+  async function post({ text: words, status }: Spoken, mode: "voice" | "text"): Promise<Interview | null> {
+    const key = `${last?.id}|${status}|${words}`;
     if (pending.current?.key !== key) pending.current = { id: crypto.randomUUID(), key };
     setBusy(true);
     try {
       const next = await call<Interview>(`/interviews/${iv.id}/turns`, {
         client_turn_id: pending.current.id, text: words, answer_status: status,
-        stt_draft: status === "answered" ? draft : null, input_mode: status === "answered" && draft ? "voice" : "text",
+        stt_draft: mode === "voice" ? words : null, input_mode: mode,
       });
       pending.current = null;
-      setIv(next); setText(""); setDraft(null);
+      setIv(next); setText("");
       setNotice(next.ai_degraded ? t("degraded") : null);
-    } catch { setNotice(ta("error")); } // text stays in the box; a resend reuses the turn id
-    setBusy(false);
+      return next;
+    } catch {
+      setNotice(ta("error"));
+      if (status === "answered" && words) { setText(words); setTyping(true); } // nothing is lost
+      return null;
+    } finally { setBusy(false); }
   }
 
+  const live = useLive({
+    iv, live: voice && !typing, lang, sound,
+    send: (a) => post(a, "voice"),
+    onProblem: (k) => setNotice(k && t(k as "micDenied")),
+  });
+
+  async function sendTyped(status = "answered") {
+    const words = status === "answered" ? text.trim() : "";
+    if (busy || (status === "answered" && !words)) return;
+    live.pause();
+    const next = await post({ text: words, status }, "text");
+    if (next) void live.speak(next);
+  }
+
+  useEffect(() => { window.scrollTo({ top: 0 }); }, []);
+  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight, behavior: "smooth" }); }, [last?.id]);
+
   const { resolved, total } = iv.progress;
+  const share = total ? (resolved / total) * 100 : 0;
+
+  if (!open) return (
+    <div className="mx-auto max-w-4xl space-y-5">
+      <section className="night rounded-3xl p-8 text-center text-white sm:p-12">
+        <CircleCheck className="mx-auto mb-4 size-14 text-emerald-300" />
+        <h1 className="text-3xl font-bold">{iv.status === "completed" ? t("done") : t("declined")}</h1>
+        <p className="mx-auto mt-2 max-w-xl text-emerald-50/85">{last?.text}</p>
+        <div className="mt-6 flex flex-wrap justify-center gap-3"><button className="btn-night !px-5 !py-3" onClick={onNew}><Plus className="size-5" />{t("again")}</button><Link href="/dashboard" className="btn-night !bg-white !px-5 !py-3 !text-brand"><ChartColumn className="size-5" />{t("seeData")}</Link></div>
+      </section>
+      {iv.status === "completed" && <section className="card"><Extracted id={iv.id} /></section>}
+    </div>
+  );
+
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-4">
-      <div className="card !p-4">
-        <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
-          <b className="mr-auto">{iv.shop_name}</b>
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs">{iv.allow_ai && aiConfigured ? t("ai") : t("rules")}</span>
-          <button className="btn-ghost" aria-pressed={sound} onClick={() => { if (sound) { audio.current?.pause(); window.speechSynthesis?.cancel(); } setSound(!sound); }}>{sound ? `🔊 ${t("mute")}` : `🔇 ${t("unmute")}`}</button>
+    <div className="grid gap-5 lg:h-[calc(100dvh-9rem)] lg:min-h-[640px] lg:grid-cols-[7fr_5fr]">
+      <section className="night flex min-h-[580px] flex-col rounded-3xl p-5 text-white sm:p-8">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="mr-auto min-w-0"><div className="truncate font-display text-lg font-bold leading-snug">{iv.shop_name}</div><div className="text-xs text-emerald-50/70">{iv.allow_ai && aiConfigured ? t("ai") : t("rules")}</div></div>
+          {voice && <select className="btn-night [&>option]:text-ink" aria-label={t("micLang")} value={lang} onChange={(e) => { live.pause(); setLang(e.target.value); }}><option value="bn-BD">বাংলা</option><option value="en-US">English</option></select>}
+          <button className="btn-night !px-3" aria-pressed={sound} aria-label={sound ? t("mute") : t("unmute")} title={sound ? t("mute") : t("unmute")} onClick={() => { if (sound && live.phase === "speaking") { if (voice && !typing) live.listen(); else live.pause(); } setSound(!sound); }}>{sound ? <Volume2 className="size-5" /> : <VolumeX className="size-5" />}</button>
         </div>
-        <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-brand transition-all" style={{ width: `${total ? (resolved / total) * 100 : 0}%` }} /></div>
-        <div className="mt-1 text-xs text-muted">{t("progress", { done: n(resolved), total: n(total) })}</div>
-      </div>
 
-      <div className="space-y-3" aria-live="polite">
-        {iv.messages.map((m) => (
-          <div key={m.id} className={`flex ${m.role === "user" ? "justify-end" : ""}`}>
-            <div className={`max-w-[85%] rounded-2xl px-4 py-3 text-lg ${m.role === "user" ? "bg-brand text-white" : "border border-line bg-white"}`}>
-              {m.text || "—"}
-              {m.role === "ai" && <button className="ml-2 text-sm text-brand" aria-label={t("play")} title={t("play")} onClick={() => play(m.id, m.text)}>▶</button>}
+        <div className="flex flex-1 flex-col items-center justify-center gap-6 py-6 text-center">
+          <p key={last?.id} className="max-w-xl animate-rise font-display text-xl font-semibold leading-relaxed sm:text-2xl">{last?.text}</p>
+          <Orb phase={live.phase} label={t(HINT[live.phase])} onTap={live.tap} disabled={busy || (!voice && live.phase !== "speaking" && live.phase !== "paused")} />
+          <div aria-live="polite"><div data-phase={live.phase} className="text-lg font-semibold text-emerald-200">{typing && live.phase === "paused" ? t("type") : t(live.phase)}</div>
+            <div className="text-sm text-emerald-50/70">{voice ? (typing && live.phase === "paused" ? "" : t(HINT[live.phase])) : t("noVoice")}</div></div>
+          <div className="grid min-h-16 w-full max-w-xl place-items-center">{live.caption && <div className="w-full animate-rise rounded-2xl bg-white/10 px-5 py-3 text-lg">{live.caption}</div>}</div>
+        </div>
+
+        {notice && <div role="status" className="mb-4 flex items-start gap-3 rounded-2xl bg-amber-100 px-4 py-3 text-sm text-amber-950"><TriangleAlert className="mt-0.5 size-5 shrink-0" />{notice}</div>}
+        {typing && <form className="mb-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); void sendTyped(); }}>
+          <input className="field text-ink" autoFocus maxLength={1000} value={text} placeholder={t("placeholder")} aria-label={t("placeholder")} onChange={(e) => setText(e.target.value)} />
+          <button className="btn shrink-0 !bg-emerald-400 !text-night" aria-label={t("send")} disabled={busy || !text.trim()}>{busy ? <LoaderCircle className="size-5 animate-spin" /> : <Send className="size-5" />}</button>
+        </form>}
+        <div className="flex flex-wrap justify-center gap-2">
+          {voice && !typing && live.phase === "listening" && live.caption && <button className="btn-night" onClick={live.listen}><RotateCcw className="size-4" />{t("redo")}</button>}
+          {voice && !typing && live.phase !== "thinking" && <button className="btn-night" onClick={() => (live.phase === "paused" ? live.tap() : live.pause())}>{live.phase === "paused" ? <><Play className="size-4" />{t("resume")}</> : <><Pause className="size-4" />{t("pause")}</>}</button>}
+          {voice && <button className="btn-night" disabled={busy} onClick={() => { setTyping(!typing); if (typing) live.listen(); else live.pause(); }}>{typing ? <><AudioLines className="size-4" />{t("closeType")}</> : <><Keyboard className="size-4" />{t("type")}</>}</button>}
+          {iv.status === "asking" && <Quick disabled={busy} onPick={(k) => void sendTyped(k)} />}
+        </div>
+      </section>
+
+      <section className="card flex min-h-0 flex-col !p-0">
+        <div className="border-b border-line p-5">
+          <div className="mb-2 flex items-baseline justify-between gap-3"><h2 className="font-bold">{t("transcript")}</h2><span className="text-sm text-muted">{t("progress", { done: n(resolved), total: n(total) })}</span></div>
+          <div className="h-2 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-brand transition-all duration-500" style={{ width: `${share}%` }} /></div>
+        </div>
+        <div ref={log} data-log className="max-h-[28rem] flex-1 space-y-4 overflow-y-auto p-5 lg:max-h-none">
+          {iv.messages.map((m) => (
+            <div key={m.id} className={`flex animate-rise flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
+              <span className="mb-1 px-1 text-xs text-muted">{m.role === "user" ? t("you") : "AI"}</span>
+              <div className={`max-w-[88%] rounded-3xl px-4 py-2.5 ${m.role === "user" ? "rounded-tr-md bg-brand text-white" : "rounded-tl-md bg-canvas"}`}>{m.text || "—"}</div>
             </div>
-          </div>
-        ))}
-        <div ref={end} className="scroll-mb-72" />
-      </div>
-
-      {notice && <div role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{notice}</div>}
-
-      {open ? (
-        <div className="card sticky bottom-2 space-y-3 !p-4 shadow-lg">
-          <div className="flex items-center gap-3">
-            <button onClick={mic} disabled={!voice || busy} aria-label={listening ? t("stop") : t("mic")} className={`grid size-16 shrink-0 place-items-center rounded-full text-2xl text-white disabled:opacity-40 ${listening ? "animate-pulse bg-red-600" : "bg-brand"}`}>{listening ? "■" : "🎤"}</button>
-            <div className="text-sm text-muted">
-              <div>{!voice ? t("noVoice") : listening ? t("listening") : t("mic")}</div>
-              {voice && <label>{t("micLang")}: <select className="rounded border border-line px-1" value={micLang} disabled={listening} onChange={(e) => setMicLang(e.target.value)}><option value="bn-BD">বাংলা</option><option value="en-US">English</option></select></label>}
-            </div>
-          </div>
-          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-            <input className="field text-lg" maxLength={1000} value={text} placeholder={t("placeholder")} aria-label={t("placeholder")} readOnly={listening} onChange={(e) => setText(e.target.value)} />
-            <button className="btn" disabled={busy || listening || !text.trim()}>{busy ? "…" : t("send")}</button>
-          </form>
-          {iv.status === "asking" && <div className="flex flex-wrap gap-2">
-            {([["skipped", "skip"], ["unknown", "unknown"], ["not_applicable", "na"], ["refused", "refused"]] as const).map(([s, k]) => <button key={s} className="btn-ghost" disabled={busy || listening} onClick={() => send(s)}>{t(k)}</button>)}
-          </div>}
+          ))}
         </div>
-      ) : (
-        <div className="card space-y-4">
-          <h2 className="text-xl font-bold">{iv.status === "completed" ? t("done") : t("declined")}</h2>
-          {iv.status === "completed" && <Extracted id={iv.id} />}
-          <div className="flex flex-wrap gap-2"><button className="btn" onClick={onNew}>{t("again")}</button><Link href="/dashboard" className="btn-ghost !px-5 !py-3">{t("seeData")}</Link></div>
-        </div>
-      )}
+      </section>
+    </div>
+  );
+}
+
+function Quick({ disabled, onPick }: { disabled: boolean; onPick: (status: string) => void }) {
+  const t = useTranslations("chat");
+  return ([["skipped", "skip"], ["unknown", "unknown"], ["not_applicable", "na"], ["refused", "refused"]] as const).map(([s, k]) => <button key={s} className="btn-night !bg-transparent" disabled={disabled} onClick={() => onPick(s)}>{t(k)}</button>);
+}
+
+function Orb({ phase, label, onTap, disabled }: { phase: Phase; label: string; onTap: () => void; disabled: boolean }) {
+  const active = phase === "speaking" || phase === "listening";
+  const ring = phase === "listening" ? "bg-amber-300/40" : "bg-emerald-300/40";
+  return (
+    <div className="relative grid size-44 place-items-center">
+      {active && [0, 0.8, 1.6].map((d) => <span key={d} className={`absolute size-32 animate-ring rounded-full ${ring}`} style={{ animationDelay: `${d}s` }} />)}
+      <button data-orb aria-label={label} title={label} onClick={onTap} disabled={disabled} className={`relative grid size-36 place-items-center rounded-full shadow-2xl ring-1 ring-white/30 transition duration-300 hover:scale-105 disabled:hover:scale-100 ${phase === "listening" ? "bg-gradient-to-br from-amber-200 to-orange-500 text-orange-950" : phase === "paused" ? "bg-white/15 text-white" : "bg-gradient-to-br from-emerald-200 to-teal-500 text-teal-950"}`}>
+        {phase === "speaking" ? <span className="flex h-14 items-center gap-1.5" aria-hidden>{[0, 0.25, 0.5, 0.15, 0.4].map((d, i) => <i key={i} className="h-full w-2 animate-bar rounded-full bg-current" style={{ animationDelay: `${d}s` }} />)}</span>
+          : phase === "thinking" ? <LoaderCircle className="size-14 animate-spin" /> : phase === "listening" ? <Mic className="size-14" /> : <Play className="size-14" />}
+      </button>
     </div>
   );
 }
@@ -189,9 +170,9 @@ export function Extracted({ id }: { id: string }) {
     return v.text ?? v.unparsed ?? "";
   };
   return (
-    <div className="overflow-x-auto"><h3 className="mb-2 font-semibold">{t("extracted")}</h3>
+    <div className="overflow-x-auto"><h3 className="mb-3 text-lg font-bold">{t("extracted")}</h3>
       <table className="w-full text-sm"><tbody>{rows.map((e, i) => (
-        <tr key={i} className="border-t border-line align-top"><td className="py-2 pr-3 text-muted">{name(e.slot)}</td><td className="py-2 pr-3 font-medium">{val(e)}</td><td className="py-2 pr-3 text-muted" title={t("quote")}>“{e.quote}”</td><td className="whitespace-nowrap py-2">{e.status === "accepted" ? `✓ ${t("accepted")}` : `⚠ ${t("needsReview")}`}</td></tr>
+        <tr key={i} className="border-t border-line align-top"><td className="py-2 pr-3 text-muted">{name(e.slot)}</td><td className="py-2 pr-3 font-medium">{val(e)}</td><td className="py-2 pr-3 text-muted" title={t("quote")}>“{e.quote}”</td><td className="whitespace-nowrap py-2"><span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${e.status === "accepted" ? "bg-brand-soft text-brand" : "bg-amber-100 text-amber-900"}`}>{e.status === "accepted" ? <><CircleCheck className="size-3.5" />{t("accepted")}</> : <><TriangleAlert className="size-3.5" />{t("needsReview")}</>}</span></td></tr>
       ))}</tbody></table></div>
   );
 }

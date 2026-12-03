@@ -2,30 +2,52 @@
 
 :root {
   color-scheme: light;
-  --series-1: #257de0;
-  --series-2: #f47230;
+  --series-1: #0f8f77;
+  --series-2: #e8702a;
 }
 
 @theme inline {
-  --font-sans: var(--font-hind), "Noto Sans Bengali", sans-serif;
-  --color-ink: #191919;
-  --color-muted: #5c6370;
-  --color-line: #e3e7ec;
+  --font-sans: var(--font-latin), var(--font-bn), "Noto Sans Bengali", "Nirmala UI", sans-serif;
+  --font-display: var(--font-latin), var(--font-bn), "Noto Sans Bengali", "Nirmala UI", sans-serif;
+  --color-ink: #10201d;
+  --color-muted: #5a6b67;
+  --color-line: #e2e9e6;
+  --color-canvas: #f4f7f5;
   --color-brand: #0b6b5c;
-  --color-brand-soft: #e3f3ef;
+  --color-brand-soft: #e2f3ee;
+  --color-night: #06251f;
+  --animate-ring: ring 2.4s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
+  --animate-bar: bar 0.9s ease-in-out infinite;
+  --animate-rise: rise 0.35s ease-out both;
+  --animate-spin-slow: spin 5s linear infinite;
 }
 
-body { background: #f6f8f9; color: var(--color-ink); font-family: var(--font-hind), "Noto Sans Bengali", sans-serif; }
+@keyframes ring { from { transform: scale(0.9); opacity: 0.5; } to { transform: scale(1.75); opacity: 0; } }
+@keyframes bar { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+
+/* Bangla marks above and below the line need more room than Latin. */
+body { background: var(--color-canvas); color: var(--color-ink); font-family: var(--font-sans); line-height: 1.7; }
+html[lang="bn"] body { word-spacing: 0.06em; }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.35; }
+button:not(:disabled), summary, select, label:has(input[type="checkbox"]) { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
 
 @layer components {
-  .card { @apply rounded-2xl border border-line bg-white p-5; }
-  .btn { @apply rounded-xl bg-brand px-5 py-3 font-semibold text-white transition hover:brightness-110 disabled:opacity-40; }
-  .btn-ghost { @apply rounded-lg border border-line bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-40; }
-  .field { @apply w-full rounded-xl border border-line bg-white px-4 py-3 outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft; }
+  .card { @apply rounded-3xl border border-line bg-white p-5 shadow-[0_1px_2px_rgb(16_32_29/0.04),0_8px_24px_-12px_rgb(16_32_29/0.08)] sm:p-6; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-2xl bg-brand px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-[#095a4d] active:scale-[0.99] disabled:opacity-40; }
+  .btn-ghost { @apply inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-white px-3.5 py-2 text-sm font-medium transition hover:border-brand/40 hover:bg-brand-soft/50 disabled:opacity-40; }
+  .btn-night { @apply inline-flex items-center justify-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/20 disabled:opacity-40; }
+  .field { @apply w-full rounded-2xl border border-line bg-white px-4 py-3 outline-none transition placeholder:text-muted/60 focus:border-brand focus:ring-4 focus:ring-brand-soft; }
+  .night { background: radial-gradient(60rem 36rem at 85% -15%, #14866f 0%, transparent 60%), radial-gradient(40rem 30rem at -10% 110%, #7a4a12 0%, transparent 55%), var(--color-night); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; }
 }
 
 @media print {
   .no-print { display: none !important; }
-  .card { break-inside: avoid; }
+  .card { break-inside: avoid; box-shadow: none; }
   body { background: white; }
 }
