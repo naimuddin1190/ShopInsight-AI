@@ -54,7 +54,7 @@ export default function Analytics() {
   const langColor: Record<string, string> = { bn: C.brand, en: C.accent, auto: C.light };
   const att = a.attention;
   const alerts = (att.review > 0 ? 1 : 0) + att.stalled_count + att.small.length;
-  const summary = () => [`*ShopInsight AI · ${t("title")}*`, period, "",
+  const summary = () => [`*Interviewer-Ai · ${t("title")}*`, period, "",
     ...tiles.map(([name, v]) => `• ${name}: ${v}`), "",
     ...(top.length ? [`*${t("topDistricts")}*`, ...top.slice(0, 5).map((d, i) => `${n(i + 1)}. ${label(d.key)}: ${n(d.interviews)}`), ""] : []),
     ...(a.topics.length ? [`*${t("topics")}*`, ...a.topics.slice(0, 5).map((x) => `• ${pick(x, locale, "title_")}: ${n(x.completed)} / ${n(x.interviews)}`), ""] : []),

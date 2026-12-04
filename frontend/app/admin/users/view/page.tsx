@@ -46,7 +46,7 @@ export default function UserView() {
   }
   const title = (o: { title_bn: string; title_en: string }) => pick(o, locale, "title_");
   const done = r.interviews.filter((i) => i.status === "completed");
-  const summary = () => [`*ShopInsight AI · ${t("kind")}*`, `*${u.name}*`, `${t("interviews")}: ${n(u.completed)} / ${n(u.interviews)}`, "",
+  const summary = () => [`*Interviewer-Ai · ${t("kind")}*`, `*${u.name}*`, `${t("interviews")}: ${n(u.completed)} / ${n(u.interviews)}`, "",
     ...done.flatMap((i, k) => [`*${n(k + 1)}. ${title(i.topic)}: ${i.shop_name}* (${label(i.district)}, ${date(i.started_at)})`,
       ...i.answers.filter((a) => a.status === "answered" || a.status === "needs_review").slice(0, 12).map((a) => `   • ${i.topic.builtin ? slot(a.slot) : a.question}: ${fact(a.slot, a.value, a.options)}`), ""]),
     tv("waFoot")].join("\n");

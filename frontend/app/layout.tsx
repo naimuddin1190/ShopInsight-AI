@@ -9,10 +9,10 @@ const latin = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-latin", 
 const body = Noto_Sans_Bengali({ subsets: ["bengali"], variable: "--font-bn", adjustFontFallback: false });
 
 export const metadata: Metadata = {
-  title: "ShopInsight AI",
+  title: "Interviewer-Ai",
   description: "কথা বলে গবেষণা, গোছানো তথ্য",
-  applicationName: "ShopInsight AI",
-  appleWebApp: { capable: true, title: "ShopInsight", statusBarStyle: "default" },
+  applicationName: "Interviewer-Ai",
+  appleWebApp: { capable: true, title: "Interviewer-Ai", statusBarStyle: "default" },
   formatDetection: { telephone: false },
 };
 // The app reaches the screen edges on phones with a notch; pages keep their content inside the safe area.

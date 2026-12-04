@@ -109,7 +109,7 @@ def build(s, topic: tp.Topic, include_sample: bool, labels: dict) -> bytes:
     cover.sheet_view.showGridLines = False
     cover.column_dimensions["A"].width = 26
     cover.column_dimensions["B"].width = 70
-    cover["A1"] = "ShopInsight AI"
+    cover["A1"] = "Interviewer-Ai"
     cover["A1"].font = Font(bold=True, size=16, color=BRAND)
     cover["A2"] = title
     cover["A2"].font = Font(bold=True, size=14)

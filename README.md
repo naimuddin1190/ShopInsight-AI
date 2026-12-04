@@ -1,4 +1,6 @@
-# ShopInsight AI
+# Interviewer-Ai
+
+(Formerly ShopInsight AI. The hosts shopinsight-ai.vercel.app and shopinsight-api.onrender.com keep their old names.)
 
 > দোকানের কথা, বাজারের তথ্য
 

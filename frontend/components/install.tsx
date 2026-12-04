@@ -83,7 +83,7 @@ function InstallDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** The ShopInsight mark: a speech bubble holding a rising chart, what people say turned into numbers. */
+/** The Interviewer-Ai mark: a speech bubble holding a rising chart, what people say turned into numbers. */
 export function LogoMark({ className = "size-11", flat = false }: { className?: string; flat?: boolean }) {
   return (
     <svg viewBox="0 0 512 512" className={className} aria-hidden="true">

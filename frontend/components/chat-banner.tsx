@@ -1,7 +1,10 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
+
+/** Example interviews on different topics, one at a time, to show it is not only for shops. */
+const EXAMPLES = ["shop", "study", "health", "farm"] as const;
 
 /**
  * A drawn scene for the login page: a shopkeeper answering on the phone, the AI interviewer as a glowing hologram,
@@ -11,6 +14,9 @@ export function ChatBanner({ className = "" }: { className?: string }) {
   const t = useTranslations("welcome");
   // The page can hold two of these (computer and phone layouts), so every SVG id is made unique.
   const u = "hb" + useId().replace(/[^a-zA-Z0-9]/g, "");
+  const [i, setI] = useState(0);
+  useEffect(() => { const id = setInterval(() => setI((x) => (x + 1) % EXAMPLES.length), 5200); return () => clearInterval(id); }, []);
+  const ex = EXAMPLES[i];
   return (
     <figure className={`relative overflow-hidden rounded-3xl ring-1 ring-white/15 shadow-2xl shadow-black/30 ${className}`}>
       <svg viewBox="0 0 640 440" className="block h-auto w-full" role="img" aria-label={t("sceneAria")}>
@@ -127,9 +133,11 @@ export function ChatBanner({ className = "" }: { className?: string }) {
 
       <span className="absolute left-3 top-3 rounded-full bg-black/45 px-2.5 py-0.5 text-[11px] font-medium text-amber-200 ring-1 ring-amber-200/30 backdrop-blur sm:left-4 sm:top-4">{t("example")}</span>
       {/* Two lines of an example interview under the scene */}
-      <figcaption className="flex flex-col gap-2 bg-[#06201b] p-3 sm:p-4">
-        <p className="chat-in max-w-[88%] self-start rounded-2xl rounded-tl-md bg-cyan-950 px-3 py-1.5 text-xs leading-relaxed text-cyan-50 ring-1 ring-cyan-300/40 sm:text-sm" style={{ animationDelay: "0.4s" }}><span className="sr-only">{t("aiName")}: </span>{t("a1")}</p>
-        <p className="chat-in max-w-[80%] self-end rounded-2xl rounded-tr-md bg-emerald-400 px-3 py-1.5 text-xs leading-relaxed text-night sm:text-sm" style={{ animationDelay: "1.4s" }}><span className="sr-only">{t("person")}: </span>{t("h1")}</p>
+      <figcaption className="flex flex-col gap-2 bg-[#06201b] p-3 sm:p-4" aria-live="off">
+        <span className="self-center rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-emerald-100/80">{t("topic")}: {t(`t_${ex}`)}</span>
+        <p key={`a${ex}`} className="chat-in max-w-[88%] self-start rounded-2xl rounded-tl-md bg-cyan-950 px-3 py-1.5 text-xs leading-relaxed text-cyan-50 ring-1 ring-cyan-300/40 sm:text-sm" style={{ animationDelay: "0.3s" }}><span className="sr-only">{t("aiName")}: </span>{t(`q_${ex}`)}</p>
+        <p key={`h${ex}`} className="chat-in max-w-[80%] self-end rounded-2xl rounded-tr-md bg-emerald-400 px-3 py-1.5 text-xs leading-relaxed text-night sm:text-sm" style={{ animationDelay: "1.3s" }}><span className="sr-only">{t("person")}: </span>{t(`r_${ex}`)}</p>
+        <span aria-hidden className="flex justify-center gap-1.5 pt-1">{EXAMPLES.map((k) => <i key={k} className={`h-1.5 rounded-full transition-all ${k === ex ? "w-5 bg-emerald-300" : "w-1.5 bg-white/25"}`} />)}</span>
       </figcaption>
     </figure>
   );

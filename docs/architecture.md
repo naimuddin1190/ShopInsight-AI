@@ -4,7 +4,7 @@ Status: **proposed**, awaiting approval. External facts were checked on 2026-12-
 
 ## 1. Project summary
 
-ShopInsight AI interviews shopkeepers, keeps exactly what they said, extracts structured facts with an LLM, validates them, and produces market analytics. It is a research platform, not shop accounting software.
+Interviewer-Ai (formerly ShopInsight AI) runs interviews on any topic a researcher sets, shopkeepers' markets included, keeps exactly what they said, extracts structured facts with an LLM, validates them, and produces market analytics. It is a research platform, not shop accounting software.
 
 Goal of this version: show that one person can build the complete path, **spoken Bangla answer → raw record → validated extraction → star schema → dashboard**, in about 4 weeks at zero cost.
 

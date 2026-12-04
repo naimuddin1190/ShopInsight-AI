@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, AudioLines, ChartColumn, ChevronRight, LoaderCircle, LockKeyhole, MapPinned, ShieldCheck, Store } from "lucide-react";
+import { ArrowLeft, AudioLines, ChartColumn, ChevronRight, LoaderCircle, LockKeyhole, MapPinned, MessagesSquare, ShieldCheck } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -112,7 +112,7 @@ function Login({ onIn }: { onIn: (to?: string) => Promise<void> }) {
   }
 
   const go = (v: typeof view) => { setView(v); setError(null); setPassword(""); };
-  const Icon = admin ? LockKeyhole : Store;
+  const Icon = admin ? LockKeyhole : MessagesSquare;
   return (
     <div className="w-full space-y-6">
       <div className="grid size-14 place-items-center rounded-2xl bg-brand-soft text-brand"><Icon className="size-6" /></div>

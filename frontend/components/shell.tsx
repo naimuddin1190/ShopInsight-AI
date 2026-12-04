@@ -43,12 +43,12 @@ function Footer({ roomy }: { roomy: boolean }) {
   return (
     <footer className={`no-print border-t border-line/80 bg-white/70 ${roomy ? "pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-0" : ""}`}>
       <div className="mx-auto grid max-w-7xl gap-5 px-4 py-6 sm:px-6 md:grid-cols-[1fr_auto] md:items-center">
-        <div className="flex items-center gap-3"><LogoMark className="size-10 shrink-0" /><div className="text-sm leading-snug"><b className="font-display text-base text-ink">ShopInsight <span className="text-brand">AI</span></b><span className="block text-muted">{t("tagline")}</span></div></div>
+        <div className="flex items-center gap-3"><LogoMark className="size-10 shrink-0" /><div className="text-sm leading-snug"><b className="font-display text-base text-ink">Interviewer<span className="text-brand">-Ai</span></b><span className="block text-muted">{t("tagline")}</span></div></div>
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-white p-3 sm:pl-4">
           <span className="mr-auto text-sm"><b className="block font-semibold">{ti("footTitle")}</b><span className="text-xs text-muted">{ti("footSub")}</span></span>
           <InstallButton className="btn !px-4 !py-2.5 text-sm" />
         </div>
-        <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted md:col-span-2"><span>© {new Date().getFullYear()} ShopInsight AI</span><Link href="/privacy" className="hover:text-brand">{t("privacy")}</Link><span>{t("footNote")}</span></div>
+        <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted md:col-span-2"><span>© {new Date().getFullYear()} Interviewer-Ai</span><Link href="/privacy" className="hover:text-brand">{t("privacy")}</Link><span>{t("footNote")}</span></div>
       </div>
     </footer>
   );
@@ -96,7 +96,7 @@ export function Logo({ light = false, compact = false }: { light?: boolean; comp
     <div className="flex items-center gap-2 sm:gap-3">
       <LogoMark className={`${compact ? "size-10 sm:size-11" : "size-11"} shrink-0`} />
       <div className="leading-tight">
-        <div className={`font-display font-bold ${compact ? "text-base sm:text-lg" : "text-lg"} ${light ? "text-white" : ""}`}>ShopInsight <span className={light ? "text-emerald-300" : "text-brand"}>AI</span></div>
+        <div className={`font-display font-bold ${compact ? "text-base sm:text-lg" : "text-lg"} ${light ? "text-white" : ""}`}>Interviewer<span className={light ? "text-emerald-300" : "text-brand"}>-Ai</span></div>
         <div className={`text-xs leading-5 ${light ? "text-emerald-50/70" : "hidden text-muted sm:block"}`}>{t("tagline")}</div>
       </div>
     </div>

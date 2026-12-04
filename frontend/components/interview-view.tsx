@@ -24,7 +24,7 @@ export function useIvSummary() {
     const shop = d.topic?.builtin !== false;
     const topicTitle = d.topic ? pick(d.topic, locale, "title_") : "";
     const subject = d.topic && !shop ? pick(d.topic, locale, "subject_") : "";
-    return [`*ShopInsight AI · ${t("waHead")}*`, `*${topicTitle}*`, `${subject ? subject + ": " : ""}${d.shop_name}`,
+    return [`*Interviewer-Ai · ${t("waHead")}*`, `*${topicTitle}*`, `${subject ? subject + ": " : ""}${d.shop_name}`,
       `${label(d.district)} · ${date(d.started_at)} · ${t("of", { done: n(d.progress.resolved), total: n(d.progress.total) })}`, "",
       ...d.answers.map((a, i) => `${n(i + 1)}. ${shop ? slot(a.slot) : a.question}\n   ➤ *${a.status === "answered" || a.status === "needs_review" ? fact(a.slot, a.value, a.options) || "–" : t(a.status as "unknown")}*`),
       "", t("waFoot")].join("\n");

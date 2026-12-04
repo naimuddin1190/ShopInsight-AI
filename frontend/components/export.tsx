@@ -13,7 +13,7 @@ const A4 = { w: 210, h: 297, margin: 12 };
 export function fileName(name: string, kind = "report") {
   const words = name.normalize("NFKD").replace(/[^A-Za-z0-9]+/g, " ").trim().split(/\s+/).filter(Boolean).slice(0, 6);
   const day = new Date().toISOString().slice(0, 10);
-  return ["ShopInsight", kind, ...words, day].join("-").slice(0, 90) + ".pdf";
+  return ["Interviewer-Ai", kind, ...words, day].join("-").slice(0, 90) + ".pdf";
 }
 
 /** Draws the report the way the screen shows it, block by block, so no line is cut between pages. */
@@ -81,7 +81,7 @@ export async function makePdf(root: HTMLElement, name: string): Promise<File> {
       pdf.setPage(i);
       pdf.setFontSize(8);
       pdf.setTextColor(120);
-      pdf.text(`ShopInsight AI  ·  ${i} / ${pages}`, A4.w / 2, A4.h - 6, { align: "center" });
+      pdf.text(`Interviewer-Ai  ·  ${i} / ${pages}`, A4.w / 2, A4.h - 6, { align: "center" });
     }
     return new File([pdf.output("blob")], fileName(name), { type: "application/pdf" });
   } finally {

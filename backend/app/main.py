@@ -41,7 +41,7 @@ async def lifespan(_):
     yield
 
 
-app = FastAPI(title="ShopInsight AI (demo)", version="0.2", lifespan=lifespan,
+app = FastAPI(title="Interviewer-Ai (demo)", version="0.2", lifespan=lifespan,
               **({"docs_url": None, "redoc_url": None, "openapi_url": None} if auth.HOSTED else {}))
 app.include_router(auth.router)
 app.include_router(profiles.router)  # each route checks the person itself
@@ -523,7 +523,7 @@ def prices_csv(include_sample: bool = False):
     rows = q("select f.date_key, l.district_en, p.name_en, p.name_bn, f.price_type, f.unit, f.price_min, f.price_max, "
              "f.is_estimated, f.is_sample from fact_product_price f join dim_product p using(product_key) "
              "join dim_location l using(location_key) where f.is_sample <= :smp order by 1,2,3", smp=int(include_sample))
-    return _csv(rows, "shopinsight-prices.csv")
+    return _csv(rows, "interviewer-ai-prices.csv")
 
 
 def _safe(v):
@@ -576,7 +576,7 @@ def interviews_csv(include_sample: bool = False, topic: str = tp.SHOP):
                 col = a["slot"] if t.builtin else a["question"]
                 row[col] = _plain(a["value"], a.get("options")) if ok else f"[{a['status']}]"
             rows.append(row)
-    return _csv(rows, "shopinsight-interviews.csv" if t.builtin else f"topic-{t.id[:8]}-interviews.csv")
+    return _csv(rows, "interviewer-ai-interviews.csv" if t.builtin else f"topic-{t.id[:8]}-interviews.csv")
 
 
 @admin.get(P + "/reports/interviews.xlsx")
@@ -587,7 +587,7 @@ def interviews_xlsx(include_sample: bool = False, topic: str = tp.SHOP):
         if not t:
             raise HTTPException(404, "not_found")
         data = workbook.build(s, t, include_sample, LABELS)
-    name = "shopinsight-survey.xlsx" if t.builtin else f"shopinsight-topic-{t.id[:8]}.xlsx"
+    name = "interviewer-ai-survey.xlsx" if t.builtin else f"interviewer-ai-topic-{t.id[:8]}.xlsx"
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"content-disposition": f"attachment; filename={name}"})
 

@@ -3,8 +3,8 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "ShopInsight AI",
-    short_name: "ShopInsight",
+    name: "Interviewer-Ai",
+    short_name: "Interviewer-Ai",
     description: "কথা বলে গবেষণা, গোছানো তথ্য। Research by conversation, organised data.",
     lang: "bn",
     start_url: "/",
