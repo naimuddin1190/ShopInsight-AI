@@ -8,6 +8,8 @@ type MapData = { w: number; h: number; districts: Shape[]; divisions?: { key: st
 // One green, light to dark: more interviews, darker district. Zero stays grey so "no data" never looks like "few".
 export const RAMP = ["#d3ede6", "#9fd6c6", "#5fb8a0", "#22917a", "#0b6b5c"];
 const EMPTY = "#eef2f1";
+/** Marks a person's own districts: amber, the site's accent, so it never reads as part of the green count scale. */
+export const MARK = "#d97706";
 
 let cache: Promise<MapData | null> | null = null;
 const load = () => (cache ??= fetch("/maps/bd-districts.json").then((r) => (r.ok ? r.json() : null)).catch(() => null));
@@ -19,9 +21,9 @@ export function bands(max: number) {
 }
 
 /** Bangladesh, district by district, shaded by a count. Hover or tap a district for its numbers. */
-export function BdMap({ value, name, tip, onReady, selected, onPick }: {
+export function BdMap({ value, name, tip, onReady, selected, onPick, marks }: {
   value: (key: string) => number; name: (key: string) => string; tip: (key: string) => string; onReady?: (ok: boolean) => void;
-  selected?: string | null; onPick?: (key: string | null) => void;
+  selected?: string | null; onPick?: (key: string | null) => void; marks?: string[];
 }) {
   const [data, setData] = useState<MapData | null | undefined>(undefined);
   const [hover, setHover] = useState<string | null>(null);
@@ -42,6 +44,9 @@ export function BdMap({ value, name, tip, onReady, selected, onPick }: {
           onMouseEnter={() => setHover(s.key)} onFocus={() => setHover(s.key)} onBlur={() => setHover(null)}
           onClick={() => onPick?.(selected === s.key ? null : s.key)} />)}
         {data.divisions?.map((d) => <path key={d.key} d={d.d} fill="none" stroke="#06251f" strokeOpacity={0.35} strokeWidth={1.4} pointerEvents="none" />)}
+        {marks && data.districts.filter((s) => marks.includes(s.key)).map((s) => <g key={s.key} pointerEvents="none">
+          <path d={s.d} fill="none" stroke={MARK} strokeWidth={2.2} strokeLinejoin="round" />
+          <circle cx={s.x} cy={s.y} r={5.5} fill={MARK} stroke="#fff" strokeWidth={1.6} /></g>)}
         {f && <path d={f.d} fill="none" stroke="#06251f" strokeWidth={2.4} strokeLinejoin="round" pointerEvents="none" />}
       </svg>
       {f && <div role="status" className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full rounded-xl bg-night px-3 py-2 text-xs text-white shadow-lg"

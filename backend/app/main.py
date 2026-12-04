@@ -186,6 +186,19 @@ def my_interviews(me: Me = Depends(require)):
                 "left_today": None if me.is_admin else max(0, daily_limit() - today)}
 
 
+@api.get(P + "/map")
+def country_map(me: Me = Depends(require)):
+    """How many finished interviews came from each district, for everyone signed in. Counts only: no names, shops or answers.
+    Sample and excluded interviews never count. `mine` marks the districts this person's own interviews came from."""
+    real = (Interview.status == "completed", Interview.is_sample.is_(False), Interview.excluded.is_(False))
+    with Session() as s:
+        rows = dict(s.execute(select(Interview.district, func.count()).where(*real).group_by(Interview.district)).all())
+        people = s.scalar(select(func.count(func.distinct(Interview.user_id))).where(*real)) or 0
+        mine = set(s.scalars(select(Interview.district).where(*real, Interview.user_id == me.user_id))) if me.user_id else set()
+    rows = {k: v for k, v in rows.items() if k in c.DISTRICTS and k != "other"}
+    return {"districts": rows, "total": sum(rows.values()), "people": people, "mine": sorted(mine & rows.keys())}
+
+
 @admin.get(P + "/interviews")
 def list_interviews(include_sample: bool = False, status: str = "", district: str = "", topic: str = "", q: str = Query("", max_length=100),
                     offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):

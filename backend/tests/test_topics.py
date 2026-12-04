@@ -230,3 +230,19 @@ def test_etl_overview(person):
     assert runs[0]["status"] == "success" and runs[0]["finished_at"] and [x["name"] for x in runs[0]["steps"]] == ["extract", "clean", "validate", "transform", "load"]
     assert person().get(P + "/etl/overview").status_code == 403
     a.__exit__(None, None, None)
+
+
+def test_country_map(person):
+    """Everyone signed in sees counts per district, never names; only finished, real interviews count."""
+    u, v = person(), person()
+    before = u.get(P + "/map").json()
+    iid = start(u, shop_name="M-1", district="sylhet").json()["id"]
+    start(v, shop_name="M-2", district="sylhet")  # not finished: does not count
+    with db.Session() as s:
+        s.get(db.Interview, iid).status = "completed"
+        s.commit()
+    r = u.get(P + "/map").json()
+    assert r["districts"]["sylhet"] == before["districts"].get("sylhet", 0) + 1 and r["total"] == before["total"] + 1
+    assert "sylhet" in r["mine"] and "sylhet" not in v.get(P + "/map").json()["mine"]
+    assert not any(k in str(r) for k in ("M-1", "@gmail.com"))
+    assert TestClient(app).get(P + "/map").status_code == 401
