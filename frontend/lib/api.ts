@@ -28,7 +28,8 @@ export type Analytics = {
   geo: { product: string; unit: string; district: string; median: number; min: number; max: number; n: number }[];
   labels: Record<string, Label>;
 };
-export type Run = { id: string; status: "success" | "failed" | "running"; steps: { name: string; rows_in: number; rows_out: number; review: number }[]; started_at: string };
+export type Run = { id: string; status: "success" | "failed" | "running"; steps: { name: string; rows_in: number; rows_out: number; review: number }[]; started_at: string; finished_at: string | null; error: string | null };
+export type EtlOverview = { raw: Record<string, number>; tables: Record<string, number>; columns: Record<string, string[]>; reviews: { rule: string; decision: "open" | "accept" | "reject"; n: number }[] };
 export type Review = { id: string; rule: string; detail: string; slot: string | null; shop_name: string; interview_id: string; is_sample: boolean };
 export type Account = {
   id: string; name: string; email: string; created_at: string; last_login_at: string | null; last_interview_at: string | null; photo: string | null;

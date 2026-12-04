@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, or_, select, text, update
+from sqlalchemy import delete, func, inspect, or_, select, text, update
 
 from pipeline import etl
 
@@ -446,8 +446,25 @@ def topic_report(tid: str, include_sample: bool = False):
 @admin.get(P + "/etl/runs")
 def runs():
     with Session() as s:
-        return [{"id": r.id, "status": r.status, "steps": r.steps, "error": r.error, "started_at": r.started_at}
-                for r in s.scalars(select(EtlRun).order_by(EtlRun.started_at.desc()).limit(10))]
+        return [{"id": r.id, "status": r.status, "steps": r.steps, "error": r.error, "started_at": r.started_at, "finished_at": r.finished_at}
+                for r in s.scalars(select(EtlRun).order_by(EtlRun.started_at.desc()).limit(20))]
+
+
+@admin.get(P + "/etl/overview")
+def etl_overview():
+    """Row counts at every layer, for the pipeline picture: raw tables, staging, and the star schema."""
+    raw = {"interviews": Interview, "messages": Message, "extractions": Extraction, "slot_states": SlotState, "review_items": ReviewItem}
+    with Session() as s:
+        counts = {k: s.scalar(select(func.count()).select_from(m)) or 0 for k, m in raw.items()}
+        reviews = [{"rule": r.split(":")[0], "decision": d or "open", "n": n}
+                   for r, d, n in s.execute(select(ReviewItem.rule, ReviewItem.decision, func.count()).group_by(ReviewItem.rule, ReviewItem.decision))]
+    have = set(inspect(engine).get_table_names())
+    tables = {}
+    with engine.connect() as conn:
+        for t in etl.TABLES:
+            tables[t] = conn.execute(text(f'select count(*) from "{t}"')).scalar() if t in have else 0  # names come from etl.TABLES only
+    return {"raw": counts, "tables": tables, "columns": etl.COLS, "reviews": reviews}
+
 
 
 @admin.post(P + "/etl/trigger")

@@ -216,3 +216,17 @@ def test_insights(person):
     meta = a.get(P + "/meta").json()
     assert len([d for d in meta["districts"] if d["division"]]) == 64
     a.__exit__(None, None, None)
+
+
+def test_etl_overview(person):
+    """The pipeline page gets counts for every layer and the run history, for the researcher only."""
+    a = admin_client()
+    start(person(), shop_name="E-1")
+    a.post(P + "/etl/trigger", json={})
+    o = a.get(P + "/etl/overview").json()
+    assert o["raw"]["interviews"] >= 1 and set(o["tables"]) == set(etl.TABLES)
+    assert o["tables"]["dim_location"] == 65 and "fact_interview" in o["columns"]
+    runs = a.get(P + "/etl/runs").json()
+    assert runs[0]["status"] == "success" and runs[0]["finished_at"] and [x["name"] for x in runs[0]["steps"]] == ["extract", "clean", "validate", "transform", "load"]
+    assert person().get(P + "/etl/overview").status_code == 403
+    a.__exit__(None, None, None)
