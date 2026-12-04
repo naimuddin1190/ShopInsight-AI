@@ -1,6 +1,6 @@
 "use client";
 
-import { FileDown, LoaderCircle, Printer, Share2 } from "lucide-react";
+import { FileDown, LoaderCircle, Printer } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -17,7 +17,7 @@ export function fileName(name: string, kind = "report") {
 }
 
 /** Draws the report the way the screen shows it, block by block, so no line is cut between pages. */
-async function makePdf(root: HTMLElement, name: string): Promise<File> {
+export async function makePdf(root: HTMLElement, name: string): Promise<File> {
   const [{ toCanvas }, { jsPDF }] = await Promise.all([import("html-to-image"), import("jspdf")]);
   // A phone screen is too narrow for paper: lay the report out at a desk width while it is drawn.
   const narrow = root.getBoundingClientRect().width < 760;
@@ -89,7 +89,7 @@ async function makePdf(root: HTMLElement, name: string): Promise<File> {
   }
 }
 
-function download(file: File) {
+export function download(file: File) {
   const url = URL.createObjectURL(file);
   const a = Object.assign(document.createElement("a"), { href: url, download: file.name });
   document.body.append(a);
@@ -133,13 +133,7 @@ export function ExportBar({ target, name, summary, dark = false, doc, children }
     const text = summary();
     try {
       const file = await makePdf(root, name);
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: name, text: text.slice(0, 900) }).catch((e: Error) => { if (e.name !== "AbortError") throw e; });
-      } else {
-        download(file); // a computer cannot hand a file to WhatsApp: the PDF is saved to attach by hand
-        window.open(`https://wa.me/?text=${encodeURIComponent(text.slice(0, 3000))}`, "_blank", "noopener,noreferrer");
-        setNote(t("waDesk"));
-      }
+      if ((await sendToWhatsApp(file, name, text)) === "desk") setNote(t("waDesk"));
     } catch { setNote(t("failed")); }
     setBusy(null);
   }
@@ -154,7 +148,7 @@ export function ExportBar({ target, name, summary, dark = false, doc, children }
     <div className="no-print grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
       <button className={cls} disabled={!!busy} onClick={() => void pdf()}>{busy === "pdf" ? <LoaderCircle className="size-4 animate-spin" /> : <FileDown className="size-4" />}{t("pdf")}</button>
       <button className={cls} disabled={!!busy} onClick={print}><Printer className="size-4" />{t("print")}</button>
-      <button className={`${cls} ${dark ? "" : "!border-[#25d366]/40 hover:!bg-[#25d366]/10"}`} disabled={!!busy} onClick={() => void whatsapp()}>{busy === "wa" ? <LoaderCircle className="size-4 animate-spin" /> : <Share2 className={`size-4 ${dark ? "text-emerald-300" : "text-[#1da851]"}`} />}WhatsApp</button>
+      <button className={`${cls} ${dark ? "" : "!border-[#25d366]/40 hover:!bg-[#25d366]/10"}`} disabled={!!busy} onClick={() => void whatsapp()}>{busy === "wa" ? <LoaderCircle className="size-4 animate-spin" /> : <WhatsAppIcon />}WhatsApp</button>
       {children}
       {note && <span role="status" className={`col-span-2 basis-full text-xs ${dark ? "text-emerald-50/80" : "text-muted"}`}>{note}</span>}
       {busy && createPortal(<div role="status" className="fixed inset-0 z-[60] grid place-items-center bg-white/70 backdrop-blur-sm"><span className="flex items-center gap-3 rounded-2xl bg-white px-5 py-4 font-semibold text-ink shadow-xl ring-1 ring-line"><LoaderCircle className="size-5 animate-spin text-brand" />{t("making")}</span></div>, document.body)}
@@ -175,4 +169,25 @@ export function ReportHead({ title, sub, children }: { title: string; sub?: stri
       {children}
     </div>
   );
+}
+
+/** The WhatsApp mark for share buttons: a round speech bubble with a phone. */
+export function WhatsAppIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      <path fill="#25d366" d="M12 1.6A10.3 10.3 0 0 0 3.2 17.3L1.8 22.4l5.3-1.4A10.3 10.3 0 1 0 12 1.6z" />
+      <path fill="#fff" transform="translate(6.3 6.1) scale(0.5)" d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
+    </svg>
+  );
+}
+
+/** Sends a ready PDF: a phone hands the file to WhatsApp; a computer saves it and opens WhatsApp with the text. */
+export async function sendToWhatsApp(file: File, title: string, text: string): Promise<"shared" | "desk"> {
+  if (navigator.canShare?.({ files: [file] })) {
+    await navigator.share({ files: [file], title, text: text.slice(0, 900) }).catch((e: Error) => { if (e.name !== "AbortError") throw e; });
+    return "shared";
+  }
+  download(file); // a computer cannot hand a file to WhatsApp: the PDF is saved to attach by hand
+  window.open(`https://wa.me/?text=${encodeURIComponent(text.slice(0, 3000))}`, "_blank", "noopener,noreferrer");
+  return "desk";
 }

@@ -57,7 +57,7 @@ export default function Topics() {
             {!x.builtin && <Link className="btn-ghost" href={`/admin/topics/edit?id=${x.id}`}><Pencil className="size-4" />{t("edit")}</Link>}
             {!x.archived && <button className="btn-ghost" disabled={busy} aria-pressed={x.is_default} onClick={() => void act(`/topics/${x.id}/flags`, { is_default: !x.is_default })}><Star className={`size-4 ${x.is_default ? "fill-amber-400 text-amber-500" : ""}`} />{x.is_default ? t("undefault") : t("makeDefault")}</button>}
             {!x.builtin && <button className="btn-ghost" disabled={busy} onClick={() => void act(`/topics/${x.id}/flags`, { archived: !x.archived })}>{x.archived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />}{x.archived ? t("restore") : t("archive")}</button>}
-            {!x.builtin && !x.interviews && <button className="btn-ghost !text-red-700" disabled={busy} onClick={async () => { if (await confirm({ title: t("deleteTitle"), body: t("deleteAsk"), ok: t("delete"), danger: true })) void act(`/topics/${x.id}/delete`, {}); }}><Trash2 className="size-4" />{t("delete")}</button>}
+            {!x.builtin && !x.interviews && <button className="btn-ghost-danger" disabled={busy} onClick={async () => { if (await confirm({ title: t("deleteTitle"), body: t("deleteAsk"), ok: t("delete"), danger: true })) void act(`/topics/${x.id}/delete`, {}); }}><Trash2 className="size-4" />{t("delete")}</button>}
           </div>
         </li>))}</ul>
       <p className="text-sm text-muted">{t("defaultNote")}</p>

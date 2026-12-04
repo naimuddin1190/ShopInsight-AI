@@ -79,7 +79,7 @@ export function useConfirm() {
         {ask.body && <p id={`${id}-b`} className="mt-1.5 text-sm leading-relaxed text-muted">{ask.body}</p>}
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button type="button" className="btn-ghost justify-center" onClick={() => close(false)}>{t("cancel")}</button>
-          <button type="button" ref={okRef} data-confirm-ok className={`btn justify-center ${ask.danger ? "!bg-red-700 hover:!bg-red-800" : ""}`} onClick={() => close(true)}>{ask.ok}</button>
+          <button type="button" ref={okRef} data-confirm-ok className={`${ask.danger ? "btn-danger" : "btn"} justify-center`} onClick={() => close(true)}>{ask.ok}</button>
         </div>
       </div>
     </div>, document.body) : null;
@@ -103,4 +103,11 @@ export function AdminOnly({ children }: { children: ReactNode }) {
   const router = useRouter();
   if (me.role === "admin") return children;
   return <div className="card text-center"><p className="mb-4">{t("noAccess")}</p><button className="btn" onClick={() => router.replace("/")}>{t("home")}</button></div>;
+}
+
+/** One colour per topic, the same everywhere, so a glance tells which study an interview belongs to. */
+export const TOPIC_COLORS = ["#0f8f77", "#e8702a", "#4f5bd5", "#d6457a", "#b7860b", "#1f8dd6", "#8e4ec6", "#3f9142", "#c2410c", "#0e7490"];
+export function topicColor(id: string | undefined, order: string[]) {
+  const i = id ? order.indexOf(id) : -1;
+  return TOPIC_COLORS[(i < 0 ? 0 : i) % TOPIC_COLORS.length];
 }

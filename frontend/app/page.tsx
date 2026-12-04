@@ -32,7 +32,7 @@ function Home({ name }: { name: string | null }) {
         <p className="mt-2 max-w-2xl text-emerald-50/85">{topics?.length === 1 && !topics[0].builtin ? pick(topics[0], locale, "intro_") : t("lead")}</p>
         <div className="mt-6 flex flex-wrap items-center gap-4">
           {full ? <p className="rounded-2xl bg-white/10 px-5 py-3">{t("limit")}</p>
-            : <Link href="/interview" className="btn !bg-emerald-300 !px-6 !py-4 text-lg !text-night hover:!bg-emerald-200"><AudioLines className="size-5" />{t("go")}</Link>}
+            : <Link href="/interview" className="btn !bg-none !bg-emerald-300 !px-6 !py-4 text-lg !text-night hover:!bg-emerald-200"><AudioLines className="size-5" />{t("go")}</Link>}
           {data?.left_today != null && !full && <span className="text-sm text-emerald-50/75">{t("left", { n: n(data.left_today) })}</span>}
         </div>
         <ol className="mt-8 grid gap-3 sm:grid-cols-3">{(["s1", "s2", "s3"] as const).map((k, i) => (

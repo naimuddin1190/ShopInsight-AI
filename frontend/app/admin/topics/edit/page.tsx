@@ -93,7 +93,7 @@ function Editor({ topic }: { topic: TopicFull | null }) {
           <input className="field !border-white/20 !bg-white/10 !text-white placeholder:!text-white/50" required minLength={3} maxLength={120} value={ai.title} placeholder={t("aiTopic")} onChange={(e) => setAi({ ...ai, title: e.target.value })} />
           <textarea className="field min-h-20 !border-white/20 !bg-white/10 !text-white placeholder:!text-white/50" maxLength={600} value={ai.about} placeholder={t("aiAbout")} onChange={(e) => setAi({ ...ai, about: e.target.value })} />
           <div className="flex flex-wrap items-center gap-3"><label className="flex items-center gap-2 text-sm">{t("aiCount")}<select className="rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-white" value={ai.count} onChange={(e) => setAi({ ...ai, count: Number(e.target.value) })}>{[5, 6, 8, 10, 12, 15].map((x) => <option key={x} value={x} className="text-ink">{n(x)}</option>)}</select></label>
-            <button className="btn !bg-emerald-300 !text-night hover:!bg-emerald-200" disabled={busy !== null || ai.title.trim().length < 3}>{busy === "draft" ? <LoaderCircle className="size-4 animate-spin" /> : <Sparkles className="size-4" />}{t("aiGo")}</button></div>
+            <button className="btn !bg-none !bg-emerald-300 !text-night hover:!bg-emerald-200" disabled={busy !== null || ai.title.trim().length < 3}>{busy === "draft" ? <LoaderCircle className="size-4 animate-spin" /> : <Sparkles className="size-4" />}{t("aiGo")}</button></div>
           <p className="text-xs text-emerald-50/70">{t("aiNote")}</p>
         </form>}
         {ai.note && <p role="status" className="mt-3 text-sm text-amber-200">{ai.note}</p>}
@@ -120,7 +120,7 @@ function Editor({ topic }: { topic: TopicFull | null }) {
                 <span className="ml-auto flex gap-1">
                   <button className="btn-ghost !p-2" aria-label={t("up")} disabled={!i} onClick={() => move(i, -1)}><ArrowUp className="size-4" /></button>
                   <button className="btn-ghost !p-2" aria-label={t("down")} disabled={i === f.questions.length - 1} onClick={() => move(i, 1)}><ArrowDown className="size-4" /></button>
-                  <button className="btn-ghost !p-2 !text-red-700" aria-label={t("remove")} disabled={locked || f.questions.length === 1} onClick={() => set({ questions: f.questions.filter((_, j) => j !== i) })}><Trash2 className="size-4" /></button></span>
+                  <button className="btn-ghost-danger !p-2" aria-label={t("remove")} disabled={locked || f.questions.length === 1} onClick={() => set({ questions: f.questions.filter((_, j) => j !== i) })}><Trash2 className="size-4" /></button></span>
               </div>
               <div className="grid gap-3 md:grid-cols-2">{(["bn", "en"] as const).map((l) => (
                 <label key={l} className="block"><span className="mb-1 block text-xs font-medium text-muted">{l === "bn" ? "বাংলা" : "English"}</span>

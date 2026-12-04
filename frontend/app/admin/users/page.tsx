@@ -95,7 +95,7 @@ function Person({ u, topics, onSaved }: { u: Account; topics: TopicFull[]; onSav
         <div className="flex gap-2 md:flex-col md:items-stretch">
           <Link href={`/admin/users/view?id=${u.id}`} className="btn flex-1 !px-4 !py-2 text-sm"><UserRound className="size-4" />{t("report")}<ChevronRight className="size-4" /></Link>
           {!edit && <div className="flex flex-1 gap-2"><button className="btn-ghost flex-1" onClick={() => setEdit(mine)}><Pencil className="size-4" />{t("change")}</button>
-            {!u.is_admin && <Link href={`/admin/users/view?id=${u.id}&delete=1`} className="btn-ghost !px-2.5 !text-red-700 hover:!border-red-200 hover:!bg-red-50" aria-label={`${t("delete")}: ${u.name}`} title={t("delete")}><Trash2 className="size-4" /></Link>}</div>}
+            {!u.is_admin && <Link href={`/admin/users/view?id=${u.id}&delete=1`} className="btn-ghost-danger !px-2.5" aria-label={`${t("delete")}: ${u.name}`} title={t("delete")}><Trash2 className="size-4" /></Link>}</div>}
         </div>
       </div>
       {edit && <div className="mt-4 space-y-3 rounded-2xl bg-canvas p-3 sm:p-4">

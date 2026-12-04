@@ -147,7 +147,7 @@ export function Chat({ initial, voice, aiConfigured, liveModel }: { initial: Int
         {notice && <Notice tone="warn" compact className="mb-4">{notice}</Notice>}
         {typing && <form className="mb-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); void sendTyped(); }}>
           <input className="field text-ink" autoFocus maxLength={1000} value={text} placeholder={t("placeholder")} aria-label={t("placeholder")} onChange={(e) => setText(e.target.value)} />
-          <button className="btn shrink-0 !bg-emerald-400 !text-night" aria-label={t("send")} disabled={busy || !text.trim()}>{busy ? <LoaderCircle className="size-5 animate-spin" /> : <Send className="size-5" />}</button>
+          <button className="btn shrink-0 !bg-none !bg-emerald-400 !text-night" aria-label={t("send")} disabled={busy || !text.trim()}>{busy ? <LoaderCircle className="size-5 animate-spin" /> : <Send className="size-5" />}</button>
         </form>}
         <div className="flex flex-wrap justify-center gap-2">
           {voice && !typing && !gemini && live.phase === "listening" && live.caption && <button className="btn-night" onClick={live.listen}><RotateCcw className="size-4" />{t("redo")}</button>}

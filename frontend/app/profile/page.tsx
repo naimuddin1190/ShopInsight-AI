@@ -184,12 +184,12 @@ function Remove({ d, reload }: { d: Profile; reload: () => void }) {
   const [error, setError] = useState<string | null>(null);
   return (
     <Box danger icon={<Trash2 className="size-5" />} title={t("del")} sub={t("delSub")}>
-      {!open ? <button className="btn-ghost !text-red-800" onClick={() => setOpen(true)}>{t("del")}</button>
+      {!open ? <button className="btn-ghost-danger" onClick={() => setOpen(true)}>{t("del")}</button>
         : !d.fresh ? <div className="space-y-3"><Confirm text={t("delConfirm")} onDone={reload} /><button className="btn-ghost" onClick={() => setOpen(false)}>{t("cancel")}</button></div>
         : <div className="space-y-4">
           <label className="flex items-start gap-3"><input type="checkbox" className="mt-1.5 size-5 shrink-0 accent-red-700" checked={sure} onChange={(e) => setSure(e.target.checked)} /><span>{t("delSure")}</span></label>
           {error && <Notice tone="error" compact>{error}</Notice>}
-          <div className="flex gap-3"><button className="btn !bg-red-700 hover:!bg-red-800" disabled={!sure} onClick={() => call("/profile/delete", {}).then(() => leave()).catch((e: Error) => { if (e.message === "403") reload(); else setError(t("failed")); })}>{t("delGo")}</button><button className="btn-ghost" onClick={() => { setOpen(false); setSure(false); }}>{t("cancel")}</button></div>
+          <div className="flex gap-3"><button className="btn-danger" disabled={!sure} onClick={() => call("/profile/delete", {}).then(() => leave()).catch((e: Error) => { if (e.message === "403") reload(); else setError(t("failed")); })}>{t("delGo")}</button><button className="btn-ghost" onClick={() => { setOpen(false); setSure(false); }}>{t("cancel")}</button></div>
         </div>}
     </Box>
   );

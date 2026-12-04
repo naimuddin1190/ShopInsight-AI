@@ -15,6 +15,22 @@ import { Badge, Loading, Notice, StatusBadge, useConfirm, useLoad } from "./ui";
 
 const SECTIONS: [string, LucideIcon][] = [["shop", Store], ["sales", Users], ["market", TrendingUp], ["payment", CreditCard], ["problems", CircleAlert]];
 
+/** The WhatsApp text for one interview: topic, who, where, and every answer. */
+export function useIvSummary() {
+  const t = useTranslations("view");
+  const { n, date, locale } = useFmt();
+  const { label, fact, slot } = useWords();
+  return (d: Detail) => {
+    const shop = d.topic?.builtin !== false;
+    const topicTitle = d.topic ? pick(d.topic, locale, "title_") : "";
+    const subject = d.topic && !shop ? pick(d.topic, locale, "subject_") : "";
+    return [`*ShopInsight AI · ${t("waHead")}*`, `*${topicTitle}*`, `${subject ? subject + ": " : ""}${d.shop_name}`,
+      `${label(d.district)} · ${date(d.started_at)} · ${t("of", { done: n(d.progress.resolved), total: n(d.progress.total) })}`, "",
+      ...d.answers.map((a, i) => `${n(i + 1)}. ${shop ? slot(a.slot) : a.question}\n   ➤ *${a.status === "answered" || a.status === "needs_review" ? fact(a.slot, a.value, a.options) || "–" : t(a.status as "unknown")}*`),
+      "", t("waFoot")].join("\n");
+  };
+}
+
 /** One interview, laid out so that nobody needs to read the conversation to understand it. */
 export function InterviewView({ id, embedded = false }: { id: string; embedded?: boolean }) {
   const t = useTranslations("view");
@@ -32,6 +48,7 @@ export function InterviewView({ id, embedded = false }: { id: string; embedded?:
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const { confirm, dialog } = useConfirm();
+  const waText = useIvSummary();
   if (!d) return <Loading error={error} retry={reload} />;
 
   const admin = me.role === "admin";
@@ -55,10 +72,7 @@ export function InterviewView({ id, embedded = false }: { id: string; embedded?:
   const shop = d.topic?.builtin !== false;
   const topicTitle = d.topic ? pick(d.topic, locale, "title_") : "";
   const subject = d.topic && !shop ? pick(d.topic, locale, "subject_") : "";
-  const summary = () => [`*ShopInsight AI · ${t("waHead")}*`, `*${topicTitle}*`, `${subject ? subject + ": " : ""}${d.shop_name}`,
-    `${label(d.district)} · ${date(d.started_at)} · ${t("of", { done: n(d.progress.resolved), total: n(d.progress.total) })}`, "",
-    ...d.answers.map((a, i) => `${n(i + 1)}. ${shop ? slot(a.slot) : a.question}\n   ➤ *${a.status === "answered" || a.status === "needs_review" ? fact(a.slot, a.value, a.options) || "–" : t(a.status as "unknown")}*`),
-    "", t("waFoot")].join("\n");
+  const summary = () => waText(d);
 
   return (
     <article ref={box} className="space-y-5">
@@ -85,7 +99,7 @@ export function InterviewView({ id, embedded = false }: { id: string; embedded?:
           <div className="no-print flex flex-wrap gap-2">
             {open && <Link className="btn !py-2.5" href={`/interview?id=${d.id}`}><Play className="size-4" />{t("continue")}</Link>}
             {admin && !d.is_sample && <button className="btn-ghost" disabled={busy} onClick={() => void act(`/interviews/${d.id}/exclude`, { excluded: !d.excluded })}><FlaskConical className="size-4" />{d.excluded ? t("include") : t("exclude")}</button>}
-            {admin && !d.is_sample && <button data-del-iv className="btn-ghost !text-red-700 hover:!border-red-200 hover:!bg-red-50" disabled={busy} onClick={async () => { if (await confirm({ title: t("deleteTitle"), body: t("deleteAsk"), ok: t("delete"), danger: true })) void act(`/interviews/${d.id}/delete`, {}, () => router.replace("/admin/interviews")); }}><Trash2 className="size-4" />{t("delete")}</button>}
+            {admin && !d.is_sample && <button data-del-iv className="btn-ghost-danger" disabled={busy} onClick={async () => { if (await confirm({ title: t("deleteTitle"), body: t("deleteAsk"), ok: t("delete"), danger: true })) void act(`/interviews/${d.id}/delete`, {}, () => router.replace("/admin/interviews")); }}><Trash2 className="size-4" />{t("delete")}</button>}
             {!embedded && (admin ? <ExportBar target={box} name={`${d.shop_name} - ${topicTitle}`} summary={summary} doc={<PersonReport d={d} />} /> : <button className="btn-ghost" onClick={() => window.print()}><Printer className="size-4" />{t("print")}</button>)}
           </div>
         </div>

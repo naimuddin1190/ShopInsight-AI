@@ -94,12 +94,12 @@ export default function UserView() {
       {!u.is_admin && <section id="delete" className="no-print card border-red-200">
         <h3 className="flex items-center gap-2 font-bold text-red-800"><TriangleAlert className="size-5" />{t("danger")}</h3>
         <p className="mb-4 mt-1 text-sm text-muted">{t("dangerSub")}</p>
-        {!removing ? <button data-del-user className="btn-ghost !border-red-200 !text-red-700 hover:!bg-red-50" onClick={() => setRemoving("keep")}><UserX className="size-4" />{t("delUser")}</button>
+        {!removing ? <button data-del-user className="btn-ghost-danger" onClick={() => setRemoving("keep")}><UserX className="size-4" />{t("delUser")}</button>
           : <div className="space-y-3 rounded-2xl bg-red-50/60 p-4">
             <p className="font-semibold">{t("delWhat", { n: n(u.interviews) })}</p>
             {(["keep", "delete"] as const).map((k) => <label key={k} className={`flex items-start gap-3 rounded-xl bg-white p-3 ring-1 ${removing === k ? "ring-red-300" : "ring-line"}`}><input type="radio" name="iv" className="mt-1 size-4 accent-red-700" checked={removing === k} onChange={() => setRemoving(k)} /><span><b className="block text-sm">{t(`del_${k}`)}</b><span className="text-xs text-muted">{t(`del_${k}Sub`)}</span></span></label>)}
             <p className="text-xs font-medium text-red-800">{t("delNoUndo")}</p>
-            <div className="flex flex-wrap gap-2"><button data-del-confirm className="btn !bg-red-700 hover:!bg-red-800" disabled={busy} onClick={() => void dropUser()}>{busy ? <LoaderCircle className="size-4 animate-spin" /> : <Trash2 className="size-4" />}{t("delConfirm")}</button><button className="btn-ghost" onClick={() => setRemoving(null)}>{t("cancel")}</button></div>
+            <div className="flex flex-wrap gap-2"><button data-del-confirm className="btn-danger" disabled={busy} onClick={() => void dropUser()}>{busy ? <LoaderCircle className="size-4 animate-spin" /> : <Trash2 className="size-4" />}{t("delConfirm")}</button><button className="btn-ghost" onClick={() => setRemoving(null)}>{t("cancel")}</button></div>
           </div>}
       </section>}
     </div>
