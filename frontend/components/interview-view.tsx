@@ -1,12 +1,13 @@
 "use client";
 
-import { Banknote, CalendarDays, Check, CircleAlert, Clock, CreditCard, FlaskConical, Keyboard, MapPin, Mic, Package, Pencil, Play, Printer, Store, Trash2, TrendingUp, TriangleAlert, UserRound, Users, X, type LucideIcon } from "lucide-react";
+import { Banknote, CalendarDays, Check, CircleAlert, Clock, CreditCard, FlaskConical, Keyboard, Layers, ListOrdered, MapPin, Mic, Package, Pencil, Play, Printer, Store, Trash2, TrendingUp, TriangleAlert, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
-import { call, type Answer, type Detail } from "@/lib/api";
+import { useRef, useState, type ReactNode } from "react";
+import { call, pick, type Answer, type Detail } from "@/lib/api";
 import { useWords } from "./answers";
+import { ExportBar, ReportHead } from "./export";
 import { useSession } from "./session";
 import { useFmt } from "./shell";
 import { Badge, Loading, StatusBadge, useLoad } from "./ui";
@@ -22,8 +23,9 @@ export function InterviewView({ id, embedded = false }: { id: string; embedded?:
   const ts = useTranslations("dash");
   const tc = useTranslations("chat");
   const { me } = useSession();
-  const { n, date, time } = useFmt();
+  const { n, date, time, locale } = useFmt();
   const { label, fact, slot } = useWords();
+  const box = useRef<HTMLElement>(null);
   const router = useRouter();
   const { data: d, error, reload } = useLoad<Detail>(`/interviews/${encodeURIComponent(id)}`);
   const [busy, setBusy] = useState(false);
@@ -48,14 +50,21 @@ export function InterviewView({ id, embedded = false }: { id: string; embedded?:
     try { await call(`/interviews/${id}/correct`, { slot: s, text }); reload(); return null; } catch (e) { return (e as Error).message === "422" ? t("fixUnclear") : ta("error"); }
   }
   const doubt = { busy, admin, decide, fix: d.status === "completed" && !d.is_sample ? correct : null };
+  const shop = d.topic?.builtin !== false;
+  const topicTitle = d.topic ? pick(d.topic, locale, "title_") : "";
+  const subject = d.topic && !shop ? pick(d.topic, locale, "subject_") : "";
+  const summary = () => [`*${topicTitle}*`, `${subject ? subject + ": " : ""}${d.shop_name}`, `${label(d.district)} · ${date(d.started_at)}`, "",
+    ...d.answers.map((a, i) => `${n(i + 1)}. ${shop ? slot(a.slot) : a.question}\n   ${a.status === "answered" || a.status === "needs_review" ? fact(a.slot, a.value, a.options) || "–" : t(a.status as "unknown")}`)].join("\n");
 
   return (
-    <article className="space-y-5">
-      <header className="card">
+    <article ref={box} className="space-y-5">
+      <ReportHead title="" sub={topicTitle} />
+      <header data-block className="card">
         <div className="flex flex-wrap items-start gap-4">
-          <span className="hidden size-14 shrink-0 place-items-center rounded-2xl bg-brand text-white sm:grid"><Store className="size-7" /></span>
+          <span className="hidden size-14 shrink-0 place-items-center rounded-2xl bg-brand text-white sm:grid">{shop ? <Store className="size-7" /> : <Layers className="size-7" />}</span>
           <div className="min-w-0 flex-1 basis-60">
-            <h1 className="break-words text-2xl font-bold sm:text-3xl">{embedded ? t("thanks") : d.shop_name}</h1>
+            {topicTitle && <p className="eyebrow no-export">{topicTitle}</p>}
+            <h1 className="break-words text-2xl font-bold sm:text-3xl">{embedded ? t("thanks") : <>{subject && <span className="mr-2 text-base font-medium text-muted">{subject}:</span>}{d.shop_name}</>}</h1>
             <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
               {embedded && <span className="font-medium text-ink">{d.shop_name}</span>}
               <Info Icon={MapPin}>{label(d.district)}</Info><Info Icon={CalendarDays}>{date(d.started_at)}</Info>
@@ -71,7 +80,7 @@ export function InterviewView({ id, embedded = false }: { id: string; embedded?:
           <div className="no-print flex flex-wrap gap-2">
             {open && <Link className="btn !py-2.5" href={`/interview?id=${d.id}`}><Play className="size-4" />{t("continue")}</Link>}
             {admin && !d.is_sample && <button className="btn-ghost" disabled={busy} onClick={() => void act(`/interviews/${d.id}/exclude`, { excluded: !d.excluded })}><FlaskConical className="size-4" />{d.excluded ? t("include") : t("exclude")}</button>}
-            {!embedded && <button className="btn-ghost" onClick={() => window.print()}><Printer className="size-4" />{t("print")}</button>}
+            {!embedded && (admin ? <ExportBar target={box} name={`${d.shop_name} - ${topicTitle}`} summary={summary} /> : <button className="btn-ghost" onClick={() => window.print()}><Printer className="size-4" />{t("print")}</button>)}
           </div>
         </div>
         {d.excluded && <p className="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-950">{t("excludedNote")}</p>}
@@ -79,18 +88,20 @@ export function InterviewView({ id, embedded = false }: { id: string; embedded?:
         {d.flags?.filter((f) => f.decision === null).map((f) => <div key={f.id} className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-950"><span className="mr-auto"><b>{t("flag")}:</b> {tr(f.rule as "extraction")}</span><Decide busy={busy} on={(x) => decide(f.id, x)} /></div>)}
       </header>
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">{tiles.map(([k, Icon]) => <div key={k} className="card !p-4 sm:!p-5"><div className="flex items-center gap-2 text-sm text-muted"><Icon className="size-4 shrink-0 text-brand" />{slot(k)}</div><div className="mt-1 font-display text-lg font-bold leading-snug sm:text-xl">{known(k) ?? "–"}</div></div>)}</div>
+      {!shop && <section data-block className="card"><Title Icon={ListOrdered}>{t("answers")}</Title><dl className="divide-y divide-line">{d.answers.map((a, i) => <Line key={a.slot} a={a} name={`${n(i + 1)}. ${a.question}`} {...doubt} />)}</dl></section>}
 
-      {products.length > 0 && <section className="card"><Title Icon={Package}>{t("products")}</Title>
+      {shop && <div data-block className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">{tiles.map(([k, Icon]) => <div key={k} className="card !p-4 sm:!p-5"><div className="flex items-center gap-2 text-sm text-muted"><Icon className="size-4 shrink-0 text-brand" />{slot(k)}</div><div className="mt-1 font-display text-lg font-bold leading-snug sm:text-xl">{known(k) ?? "–"}</div></div>)}</div>}
+
+      {shop && products.length > 0 && <section data-block className="card"><Title Icon={Package}>{t("products")}</Title>
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">{products.map((p) => <Product key={p} name={label(p)} rows={["variety", "selling", "purchase"].map((k) => by[`${p}.${k}`]).filter(Boolean)} {...doubt} />)}</div>
         <p className="mt-4 text-xs text-muted">{t("marginNote")}</p></section>}
 
-      <div className="grid gap-5 lg:grid-cols-2">{SECTIONS.map(([key, Icon]) => {
+      <div className="grid gap-5 lg:grid-cols-2">{shop && SECTIONS.map(([key, Icon]) => {
         const rows = d.answers.filter((a) => a.section === key);
-        return rows.length > 0 && <section key={key} className={`card ${key === "problems" ? "lg:col-span-2" : ""}`}><Title Icon={Icon}>{t(key as "shop")}</Title><dl className="divide-y divide-line">{rows.map((a) => <Line key={a.slot} a={a} name={slot(a.slot)} {...doubt} />)}</dl></section>;
+        return rows.length > 0 && <section data-block key={key} className={`card ${key === "problems" ? "lg:col-span-2" : ""}`}><Title Icon={Icon}>{t(key as "shop")}</Title><dl className="divide-y divide-line">{rows.map((a) => <Line key={a.slot} a={a} name={slot(a.slot)} {...doubt} />)}</dl></section>;
       })}</div>
 
-      <details className="card"><summary className="font-bold">{t("transcript")}</summary>
+      <details className="card no-export"><summary className="font-bold">{t("transcript")}</summary>
         <div className="mt-5 space-y-4">{d.messages.map((m) => {
           const said = m.role === "ai" && m.stt_draft && m.stt_draft !== m.text;
           return <div key={m.id} className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}><div className={`max-w-[85%] rounded-3xl px-4 py-2.5 ${m.role === "user" ? "rounded-tr-md bg-brand text-white" : "rounded-tl-md bg-canvas"}`}>{(said && m.stt_draft) || m.text || tc("noAnswer")}{admin && said && <span className="mt-1 block text-xs text-muted">{t("planned")}: {m.text}</span>}</div></div>;
@@ -164,7 +175,7 @@ function Doubt({ a, what, busy, admin, decide }: { a: Answer; what?: string } & 
 function Line({ a, name, ...act }: { a: Answer; name: string } & Act) {
   const t = useTranslations("view");
   const { fact } = useWords();
-  const text = fact(a.slot, a.value);
+  const text = fact(a.slot, a.value, a.options);
   return (
     <div className="py-3 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1"><dt className="mr-auto text-muted">{name}</dt>

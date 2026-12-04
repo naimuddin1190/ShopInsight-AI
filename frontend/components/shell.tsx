@@ -30,7 +30,20 @@ export function Shell({ children }: { children: ReactNode }) {
 
 function Frame({ children }: { children: ReactNode }) {
   const bare = usePathname() === "/privacy"; // readable without signing in
-  return <Gate>{!bare && <Header />}<main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8">{children}</main></Gate>;
+  return <Gate>{!bare && <Header />}<main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8">{children}</main>{!bare && <Footer />}</Gate>;
+}
+
+function Footer() {
+  const t = useTranslations("app");
+  return (
+    <footer className="no-print border-t border-line/80 bg-white/60">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-5 text-sm text-muted sm:px-6">
+        <span className="mr-auto"><b className="font-semibold text-ink">ShopInsight AI</b> · {t("tagline")}</span>
+        <Link href="/privacy" className="hover:text-brand">{t("privacy")}</Link>
+        <span>{t("footNote")}</span>
+      </div>
+    </footer>
+  );
 }
 
 export function Logo({ light = false, compact = false }: { light?: boolean; compact?: boolean }) {

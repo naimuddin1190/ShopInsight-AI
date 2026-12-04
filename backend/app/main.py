@@ -160,7 +160,8 @@ def create(body: StartIn, me: Me = Depends(require)):
 
 
 def _row(s, i: Interview) -> dict:
-    return {"id": i.id, "topic_id": i.topic_id or tp.SHOP, "shop_name": i.shop_name, "district": i.district, "status": i.status, "mode": i.mode or "text",
+    tt = eng.topic_of(s, i)
+    return {"id": i.id, "topic_id": tt.id, "topic": {"title_bn": tt.title_bn, "title_en": tt.title_en, "builtin": tt.builtin}, "shop_name": i.shop_name, "district": i.district, "status": i.status, "mode": i.mode or "text",
             "started_at": i.started_at, "completed_at": i.completed_at, "is_sample": i.is_sample,
             "excluded": bool(i.excluded), "progress": eng.progress(s, i)}
 
