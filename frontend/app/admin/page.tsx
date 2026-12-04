@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, CircleCheck, ClipboardCheck, CreditCard, Download, Layers, Lightbulb, MapPin, Package, PackageX, Plus, Store, TrendingUp, TriangleAlert, WalletCards, type LucideIcon } from "lucide-react";
+import { ArrowRight, FileSpreadsheet, MessagesSquare, UserPlus, CircleCheck, ClipboardCheck, CreditCard, Download, Layers, Lightbulb, MapPin, Package, PackageX, Plus, Store, TrendingUp, TriangleAlert, WalletCards, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -21,9 +21,13 @@ export default function Overview() {
   const { data: topics } = useLoad<TopicFull[]>("/topics");
   const chosen = useSearchParams().get("topic") ?? "shop";
   const live = topics?.filter((x) => !x.archived || x.id === chosen) ?? [];
+  const quick: [string, string, LucideIcon][] = [["/admin/topics/edit", t("qNew"), Plus], ["/admin/topics", t("qAssign"), UserPlus], ["/admin/interviews", t("qInterviews"), MessagesSquare], ["/admin/review", t("qReview"), ClipboardCheck]];
   return (
     <div className="space-y-5">
-      <div className="no-print flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label={t("pick")}>
+      <nav aria-label={t("quick")} className="no-print grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">{quick.map(([href, label, Icon]) => (
+        <Link key={href} href={href} className="group flex items-center gap-3 rounded-2xl border border-line bg-white p-3 text-sm font-semibold shadow-sm transition hover:border-brand/40 hover:shadow-md sm:p-4">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand transition group-hover:bg-brand group-hover:text-white"><Icon className="size-5" /></span><span className="min-w-0 leading-snug">{label}</span></Link>))}</nav>
+      <div className="no-print -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" role="tablist" aria-label={t("pick")}>
         {live.map((x) => (
           <button key={x.id} role="tab" aria-selected={x.id === chosen} onClick={() => router.replace(x.id === "shop" ? "/admin" : `/admin?topic=${x.id}`, { scroll: false })}
             className={`flex shrink-0 items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold transition ${x.id === chosen ? "border-brand bg-brand text-white shadow-sm" : "border-line bg-white text-muted hover:border-brand/40 hover:text-ink"}`}>
@@ -74,8 +78,10 @@ function ShopOverview() {
       {!o.completed ? <div className="card text-center text-muted">{t("empty")}</div> : <>
         <section data-block className="night rounded-3xl p-6 text-white sm:p-8">
           <div className="mb-4 flex flex-wrap items-center gap-3"><h2 className="mr-auto flex items-center gap-2.5 text-xl font-bold"><Lightbulb className="size-6 text-amber-300" />{ta("insights")}</h2>
-            <ExportBar dark target={box} name={`${title} - ${tr("file")}`} summary={summary} />
-            <a className="btn-night no-print" href={`${API}/reports/interviews.csv${qs}`}><Download className="size-4" />{ta("csvAll")}</a><a className="btn-night no-print" href={`${API}/reports/prices.csv${qs}`}><Download className="size-4" />{ta("csvPrice")}</a></div>
+            <ExportBar dark target={box} name={`${title} - ${tr("file")}`} summary={summary}>
+              <a className="btn-night max-sm:!px-2" href={`${API}/reports/interviews.xlsx${qs}`}><FileSpreadsheet className="size-4" />Excel</a>
+              <a className="btn-night max-sm:!px-2" href={`${API}/reports/prices.csv${qs}`}><Download className="size-4" />{ta("csvPrice")}</a>
+            </ExportBar></div>
           <ul className="grid gap-3 sm:grid-cols-2">{insights.map(([Icon, text]) => <li key={text} className="flex items-center gap-3 rounded-2xl bg-white/5 p-4 ring-1 ring-white/10"><Icon className="size-5 shrink-0 text-emerald-300" />{text}</li>)}</ul>
           {o.shops < 30 && <p className="mt-4 text-sm text-amber-200">{ta("small", { n: n(o.shops) })}</p>}
         </section>

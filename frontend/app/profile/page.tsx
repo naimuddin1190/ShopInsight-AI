@@ -52,7 +52,7 @@ function View({ d, reload }: { d: Profile; reload: () => void }) {
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <h1 className="text-2xl font-bold sm:text-3xl">{t("title")}</h1>
-      {note && <p role={note.ok ? "status" : "alert"} className={`fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-md items-center gap-3 rounded-2xl p-4 shadow-lg ${note.ok ? "bg-brand text-white" : "bg-red-700 text-white"}`}>{note.ok ? <Check className="size-5 shrink-0" /> : <TriangleAlert className="size-5 shrink-0" />}{note.text}</p>}
+      {note && <p role={note.ok ? "status" : "alert"} className={`fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-50 lg:bottom-4 mx-auto flex max-w-md items-center gap-3 rounded-2xl p-4 shadow-lg ${note.ok ? "bg-brand text-white" : "bg-red-700 text-white"}`}>{note.ok ? <Check className="size-5 shrink-0" /> : <TriangleAlert className="size-5 shrink-0" />}{note.text}</p>}
       <section className="card flex flex-col items-center gap-5 sm:flex-row sm:items-start sm:gap-8">
         <Photo d={d} changed={changed} failed={failed} />
         <div className="w-full min-w-0 flex-1 space-y-4">

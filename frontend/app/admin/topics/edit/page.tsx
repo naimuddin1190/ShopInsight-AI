@@ -140,7 +140,7 @@ function Editor({ topic }: { topic: TopicFull | null }) {
         {f.questions.length < 40 && <button className="flex w-full items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-line py-4 font-semibold text-muted transition hover:border-brand hover:text-brand" onClick={() => set({ questions: [...f.questions, { kind: "text", bn: "", en: "", options: [] }] })}><Plus className="size-5" />{t("add")}</button>}
       </section>
 
-      <div className="sticky bottom-3 z-10 flex flex-wrap items-center gap-3 rounded-3xl border border-line bg-white/95 p-3 shadow-lg backdrop-blur sm:p-4">
+      <div className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-10 flex lg:bottom-3 flex-wrap items-center gap-3 rounded-3xl border border-line bg-white/95 p-3 shadow-lg backdrop-blur sm:p-4">
         {problem ? <p role="alert" className="mr-auto text-sm font-medium text-red-700">{problem}</p> : <p className="mr-auto text-sm text-muted">{t("saveNote")}</p>}
         <Link className="btn-ghost" href="/admin/topics">{t("cancel")}</Link>
         <button className="btn" data-save disabled={busy !== null} onClick={() => void save()}>{busy === "save" ? <LoaderCircle className="size-4 animate-spin" /> : <Check className="size-4" />}{t("save")}</button>

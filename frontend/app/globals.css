@@ -43,6 +43,10 @@ button:not(:disabled), summary, select, label:has(input[type="checkbox"]) { curs
   .only-export { display: none; }
   .exporting .only-export { display: block; }
   .exporting .no-export { display: none !important; }
+  .export-wide { width: 900px !important; max-width: none !important; }
+  /* The paper copy of a report: drawn off screen, at A4 proportions, whatever the screen. */
+  .print-doc { position: fixed; left: -12000px; top: 0; width: 820px; pointer-events: none; }
+  .paper { background: white; padding: 44px 44px 24px; }
   .night { background: radial-gradient(60rem 36rem at 85% -15%, #14866f 0%, transparent 60%), radial-gradient(40rem 30rem at -10% 110%, #7a4a12 0%, transparent 55%), var(--color-night); }
 }
 
@@ -55,4 +59,8 @@ button:not(:disabled), summary, select, label:has(input[type="checkbox"]) { curs
   .only-export { display: block; }
   .card { break-inside: avoid; box-shadow: none; }
   body { background: white; }
+  body.print-doc-mode > :not(.print-doc) { display: none !important; }
+  body.print-doc-mode .print-doc { position: static; width: auto; }
+  body.print-doc-mode .paper { padding: 0; }
+  body.print-doc-mode [data-block] { break-inside: avoid; }
 }

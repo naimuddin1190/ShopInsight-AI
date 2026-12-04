@@ -1,9 +1,10 @@
 "use client";
 
-import { AlignLeft, ArrowRight, Banknote, CircleCheck, CircleDot, ClipboardCheck, Hash, ListChecks, MapPin, Mic, ToggleLeft, TriangleAlert, Users, type LucideIcon } from "lucide-react";
+import { AlignLeft, FileSpreadsheet, ArrowRight, Banknote, CircleCheck, CircleDot, ClipboardCheck, Hash, ListChecks, MapPin, Mic, ToggleLeft, TriangleAlert, Users, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRef } from "react";
+import { AssignPeople } from "./assign-people";
 import { ExportBar, ReportHead } from "./export";
 import { useFmt } from "./shell";
 import { Loading, useLoad } from "./ui";
@@ -51,11 +52,10 @@ export function TopicReportView({ id, sample }: { id: string; sample: boolean })
       <ReportHead title={title} sub={pick(r.topic, locale, "intro_")} />
       <section data-block className="card">
         <div className="no-export flex flex-wrap items-start gap-3">
-          <div className="no-export mr-auto min-w-0"><p className="eyebrow">{t("eyebrow")}</p><h2 className="text-xl font-bold sm:text-2xl">{title}</h2><p className="mt-1 max-w-3xl text-sm text-muted">{pick(r.topic, locale, "intro_")}</p></div>
-          <div className="no-print flex flex-wrap gap-2">
-            <ExportBar target={box} name={`${title} - ${t("file")}`} summary={summary} />
-            <a className="btn-ghost" href={`${API}/reports/interviews.csv${qs}&topic=${id}`}>CSV</a>
-          </div>
+          <div className="no-export mr-auto min-w-0"><p className="eyebrow">{t("eyebrow")}</p><h2 className="text-xl font-bold sm:text-2xl">{title}</h2><p className="mt-1 max-w-3xl text-sm text-muted">{pick(r.topic, locale, "intro_")}</p><div className="no-print mt-3"><AssignPeople topic={id} title={title} /></div></div>
+          <ExportBar target={box} name={`${title} - ${t("file")}`} summary={summary}>
+            <a className="btn-ghost max-sm:!px-2" href={`${API}/reports/interviews.xlsx${qs}&topic=${id}`}><FileSpreadsheet className="size-4 text-[#1d6f42]" />Excel</a>
+          </ExportBar>
         </div>
         <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4 [.exporting_&]:mt-0">{tiles.map(([k, v, sub, Icon]) => (
           <div key={k} className="rounded-2xl bg-canvas p-4"><div className="flex items-center gap-2 text-sm text-muted"><Icon className="size-4 text-brand" />{k}</div><div className="mt-1 text-3xl font-bold tabular-nums leading-tight">{v}</div><div className="text-xs text-muted">{sub}</div></div>))}</div>

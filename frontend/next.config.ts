@@ -18,7 +18,10 @@ const nextConfig: NextConfig = {
       // Google's sign-in popup must be able to answer this page; on plain http it also needs the full referrer.
       { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
       { key: "Referrer-Policy", value: process.env.VERCEL ? "strict-origin-when-cross-origin" : "no-referrer-when-downgrade" },
-    ] }];
+    ] }, {
+      // A new app worker reaches phones at their next visit.
+      source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }, { key: "Content-Type", value: "application/javascript; charset=utf-8" }],
+    }];
   },
   cacheComponents: true,
   partialPrefetching: true,

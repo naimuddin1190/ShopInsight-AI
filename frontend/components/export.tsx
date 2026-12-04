@@ -1,8 +1,9 @@
 "use client";
 
 import { FileDown, LoaderCircle, Printer, Share2 } from "lucide-react";
+import { createPortal } from "react-dom";
 import { useTranslations } from "next-intl";
-import { useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Logo, useFmt } from "./shell";
 
 const A4 = { w: 210, h: 297, margin: 12 };
@@ -10,8 +11,12 @@ const A4 = { w: 210, h: 297, margin: 12 };
 /** Draws the report the way the screen shows it, block by block, so no line is cut between pages. */
 async function makePdf(root: HTMLElement, name: string): Promise<File> {
   const [{ toCanvas }, { jsPDF }] = await Promise.all([import("html-to-image"), import("jspdf")]);
+  // A phone screen is too narrow for paper: lay the report out at a desk width while it is drawn.
+  const narrow = root.getBoundingClientRect().width < 760;
   root.classList.add("exporting");
+  if (narrow) root.classList.add("export-wide");
   try {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     await document.fonts.ready;
     const blocks = [...root.querySelectorAll<HTMLElement>("[data-block]")].filter((b) => !b.parentElement?.closest("[data-block]") && b.offsetParent !== null);
     const pdf = new jsPDF({ unit: "mm", format: "a4", compress: true });
@@ -27,7 +32,12 @@ async function makePdf(root: HTMLElement, name: string): Promise<File> {
       const last = rows.at(-1);
       if (last && Math.abs(last[0].getBoundingClientRect().top - b.getBoundingClientRect().top) < 3) last.push(b); else rows.push([b]);
     }
+    let prev: number | null = null; // where the previous row ended on screen
     for (const row of rows) {
+      // Keep the space the screen leaves between blocks, within reason.
+      const rowTop = Math.min(...row.map((b) => b.getBoundingClientRect().top));
+      if (prev !== null && y > A4.margin) y += Math.min(8, Math.max(0, (rowTop - prev) * mm));
+      prev = Math.max(...row.map((b) => b.getBoundingClientRect().bottom));
       const shots = await Promise.all(row.map(async (b) => ({ b, c: await toCanvas(b, { pixelRatio: 2, backgroundColor: "#ffffff", filter: skip, cacheBust: false }) })));
       const h = Math.max(...shots.map(({ b }) => b.getBoundingClientRect().height)) * mm;
       if (row.length > 1 || h <= bottom - A4.margin) {
@@ -36,7 +46,7 @@ async function makePdf(root: HTMLElement, name: string): Promise<File> {
           const r = b.getBoundingClientRect();
           pdf.addImage(c, "JPEG", A4.margin + (r.left - left) * mm, y, r.width * mm, r.height * mm, undefined, "FAST");
         }
-        y += h + 4;
+        y += h;
         continue;
       }
       const canvas = shots[0].c;
@@ -50,7 +60,7 @@ async function makePdf(root: HTMLElement, name: string): Promise<File> {
         part.getContext("2d")!.drawImage(canvas, 0, -top);
         const ph = (part.height / part.width) * width; // a tall block fills the page width
         pdf.addImage(part, "JPEG", A4.margin, y, width, ph, undefined, "FAST");
-        y += ph + 4;
+        y += ph;
       }
     }
     const pages = pdf.getNumberOfPages();
@@ -62,7 +72,7 @@ async function makePdf(root: HTMLElement, name: string): Promise<File> {
     }
     return new File([pdf.output("blob")], `${name}.pdf`, { type: "application/pdf" });
   } finally {
-    root.classList.remove("exporting");
+    root.classList.remove("exporting", "export-wide");
   }
 }
 
@@ -75,25 +85,41 @@ function download(file: File) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** PDF, print and WhatsApp for one report. A phone shares the PDF itself; a computer sends the summary text. */
-export function ExportBar({ target, name, summary, dark = false }: { target: RefObject<HTMLElement | null>; name: string; summary: () => string; dark?: boolean }) {
+/**
+ * PDF, print and WhatsApp for one report. A phone shares the PDF itself; a computer sends the summary text.
+ * With `doc`, the paper version is that document, laid out for A4 the same way on every screen.
+ */
+export function ExportBar({ target, name, summary, dark = false, doc, children }: { target: RefObject<HTMLElement | null>; name: string; summary: () => string; dark?: boolean; doc?: ReactNode; children?: ReactNode }) {
   const t = useTranslations("export");
   const [busy, setBusy] = useState<"pdf" | "wa" | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const cls = dark ? "btn-night" : "btn-ghost";
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  const paper = useRef<HTMLDivElement>(null);
+  const cls = `${dark ? "btn-night" : "btn-ghost"} max-sm:!px-2`;
+  const hasDoc = !!doc;
+  useEffect(() => {
+    if (!hasDoc) return;
+    const el = Object.assign(document.createElement("div"), { className: "print-doc" });
+    document.body.append(el);
+    setHost(el); // eslint-disable-line react-hooks/set-state-in-effect -- the paper copy lives outside the page
+    return () => { el.remove(); };
+  }, [hasDoc]);
+  const source = () => (doc ? paper.current : target.current);
 
   async function pdf() {
-    if (!target.current) return;
+    const root = source();
+    if (!root) return;
     setBusy("pdf"); setNote(null);
-    try { download(await makePdf(target.current, name)); setNote(t("pdfDone")); } catch { setNote(t("failed")); }
+    try { download(await makePdf(root, name)); setNote(t("pdfDone")); } catch { setNote(t("failed")); }
     setBusy(null);
   }
   async function whatsapp() {
-    if (!target.current) return;
+    const root = source();
+    if (!root) return;
     setBusy("wa"); setNote(null);
     const text = summary();
     try {
-      const file = await makePdf(target.current, name);
+      const file = await makePdf(root, name);
       if (navigator.canShare?.({ files: [file] })) {
         await navigator.share({ files: [file], title: name, text: text.slice(0, 900) }).catch((e: Error) => { if (e.name !== "AbortError") throw e; });
       } else {
@@ -104,12 +130,22 @@ export function ExportBar({ target, name, summary, dark = false }: { target: Ref
     } catch { setNote(t("failed")); }
     setBusy(null);
   }
+  function print() {
+    if (!doc) return window.print();
+    document.body.classList.add("print-doc-mode");
+    const done = () => { document.body.classList.remove("print-doc-mode"); window.removeEventListener("afterprint", done); };
+    window.addEventListener("afterprint", done);
+    window.print();
+  }
   return (
-    <div className="no-print flex flex-wrap items-center gap-2">
+    <div className="no-print grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
       <button className={cls} disabled={!!busy} onClick={() => void pdf()}>{busy === "pdf" ? <LoaderCircle className="size-4 animate-spin" /> : <FileDown className="size-4" />}{t("pdf")}</button>
-      <button className={cls} disabled={!!busy} onClick={() => window.print()}><Printer className="size-4" />{t("print")}</button>
-      <button className={`${cls} ${dark ? "" : "!border-[#25d366]/40 hover:!bg-[#25d366]/10"}`} disabled={!!busy} onClick={() => void whatsapp()}>{busy === "wa" ? <LoaderCircle className="size-4 animate-spin" /> : <Share2 className="size-4 text-[#1da851]" />}WhatsApp</button>
-      {note && <span role="status" className={`basis-full text-xs ${dark ? "text-emerald-50/80" : "text-muted"}`}>{note}</span>}
+      <button className={cls} disabled={!!busy} onClick={print}><Printer className="size-4" />{t("print")}</button>
+      <button className={`${cls} ${dark ? "" : "!border-[#25d366]/40 hover:!bg-[#25d366]/10"}`} disabled={!!busy} onClick={() => void whatsapp()}>{busy === "wa" ? <LoaderCircle className="size-4 animate-spin" /> : <Share2 className={`size-4 ${dark ? "text-emerald-300" : "text-[#1da851]"}`} />}WhatsApp</button>
+      {children}
+      {note && <span role="status" className={`col-span-2 basis-full text-xs ${dark ? "text-emerald-50/80" : "text-muted"}`}>{note}</span>}
+      {busy && <div role="status" className="fixed inset-0 z-[60] grid place-items-center bg-white/70 backdrop-blur-sm"><span className="flex items-center gap-3 rounded-2xl bg-white px-5 py-4 font-semibold text-ink shadow-xl ring-1 ring-line"><LoaderCircle className="size-5 animate-spin text-brand" />{t("making")}</span></div>}
+      {host && doc && createPortal(<div ref={paper} className="paper">{doc}</div>, host)}
     </div>
   );
 }

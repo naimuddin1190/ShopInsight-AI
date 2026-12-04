@@ -1,7 +1,10 @@
 """Researcher-written topics: making them, assigning them, interviewing on them and reporting them."""
 
+import io
 import os
 import uuid
+
+import openpyxl
 
 from fastapi.testclient import TestClient
 
@@ -83,6 +86,15 @@ def test_topic_life(person, monkeypatch):
     assert all(i["topic_id"] == t["id"] for i in a.get(f"{P}/interviews?topic={t['id']}").json()["items"])
     csv = a.get(f"{P}/reports/interviews.csv?topic={t['id']}").text
     assert "দিনে কত ঘণ্টা পড়েন?" in csv and "S-17" in csv
+    x = a.get(f"{P}/reports/interviews.xlsx?topic={t['id']}")
+    assert x.status_code == 200 and x.headers["content-type"].startswith("application/vnd.openxmlformats")
+    book = openpyxl.load_workbook(io.BytesIO(x.content))
+    assert book.sheetnames == ["সারাংশ", "উত্তর", "প্রশ্ন", "বিস্তারিত"]
+    rows = list(book["উত্তর"].iter_rows(values_only=True))
+    assert rows[0][1] == "শিক্ষার্থীর কোড" and rows[0][5] == "1. দিনে কত ঘণ্টা পড়েন?" and len(rows) == 2
+    assert rows[1][1] == "S-17" and rows[1][5] == 4 and rows[1][6] == "লাইব্রেরি" and rows[1][9] == 2000
+    assert len(list(book["প্রশ্ন"].iter_rows())) == 7 and len(list(book["বিস্তারিত"].iter_rows())) == 7
+    assert a.get(f"{P}/reports/interviews.xlsx?topic=nope").status_code == 404
 
     # once answered, a question cannot vanish or change kind, but its wording can change
     body = {**STUDY, "questions": [{**q, "key": k, "options": [{**o, "key": ko["key"]} for o, ko in zip(q.get("options", []), item["options"])]}
@@ -129,3 +141,22 @@ def test_old_interviews_belong_to_the_shop_survey():
     with db.Session() as s:
         assert s.get(topics.Topic, topics.SHOP).builtin
     assert etl.run()["status"] == "success"
+
+
+def test_topic_people(person):
+    """From the topic page: give a topic to several people at once, and take it back."""
+    a = admin_client()
+    t = a.post(P + "/topics", json=STUDY).json()
+    u1, u2 = person(), person()
+    ids = {x["email"]: x["id"] for x in a.get(P + "/users").json()}
+    i1, i2 = (ids[u.get(P + "/auth/me").json()["email"]] for u in (u1, u2))
+    assert a.post(f"{P}/topics/{t['id']}/people", json={"user_ids": [i1, i2]}).json()["people"] == 2
+    # adding a topic never takes away the topics for everyone they had
+    assert {x["id"] for x in u1.get(P + "/my/topics").json()} == {t["id"], topics.SHOP}
+    assert a.post(f"{P}/topics/{t['id']}/people", json={"user_ids": [i2]}).status_code == 200
+    assert {x["id"] for x in u1.get(P + "/my/topics").json()} == {topics.SHOP}
+    assert {x["id"] for x in u2.get(P + "/my/topics").json()} == {t["id"], topics.SHOP}
+    assert a.post(f"{P}/topics/{t['id']}/people", json={"user_ids": ["nobody"]}).status_code == 422
+    assert a.post(f"{P}/topics/nope/people", json={"user_ids": []}).status_code == 404
+    assert u1.post(f"{P}/topics/{t['id']}/people", json={"user_ids": []}).status_code == 403
+    a.__exit__(None, None, None)

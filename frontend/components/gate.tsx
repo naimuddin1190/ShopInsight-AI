@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { API, call, type Me, type Meta } from "@/lib/api";
 import { GoogleButton } from "./google";
+import { InstallButton } from "./install";
 import { PasswordField } from "./password";
 import { SessionContext } from "./session";
 import { LangSwitch, Logo } from "./shell";
@@ -55,7 +56,7 @@ function Welcome({ state, onRetry, onIn }: { state: "loading" | "out" | "down"; 
               <li key={k} className="flex items-center gap-4"><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/10"><Icon className="size-5 text-emerald-300" /></span>{t(k)}</li>))}
           </ul>
         </div>
-        <Link href="/privacy" className="hidden text-sm text-emerald-50/70 underline-offset-4 hover:underline lg:block">{ta("privacy")}</Link>
+        <div className="flex flex-wrap items-center gap-4"><InstallButton className="btn-night" /><Link href="/privacy" className="text-sm text-emerald-50/70 underline-offset-4 hover:underline">{ta("privacy")}</Link></div>
       </section>
       <section className="grid place-items-center bg-white p-6 sm:p-10">
         {state === "loading" ? <div role="status" className="max-w-xs text-center text-muted"><LoaderCircle className="mx-auto mb-3 size-8 animate-spin text-brand" />{t("waking")}</div>

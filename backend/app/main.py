@@ -28,6 +28,7 @@ from . import live
 from . import profile as profiles
 from . import topics as tp
 from . import voice as voice_clips
+from . import workbook
 from .auth import Me, require, require_admin
 
 log = logging.getLogger("api")
@@ -531,6 +532,19 @@ def interviews_csv(include_sample: bool = False, topic: str = tp.SHOP):
                 row[col] = _plain(a["value"], a.get("options")) if ok else f"[{a['status']}]"
             rows.append(row)
     return _csv(rows, "shopinsight-interviews.csv" if t.builtin else f"topic-{t.id[:8]}-interviews.csv")
+
+
+@admin.get(P + "/reports/interviews.xlsx")
+def interviews_xlsx(include_sample: bool = False, topic: str = tp.SHOP):
+    """The same interviews as the CSV, as an organised Excel workbook."""
+    with Session() as s:
+        t = s.get(tp.Topic, topic)
+        if not t:
+            raise HTTPException(404, "not_found")
+        data = workbook.build(s, t, include_sample, LABELS)
+    name = "shopinsight-survey.xlsx" if t.builtin else f"shopinsight-topic-{t.id[:8]}.xlsx"
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"content-disposition": f"attachment; filename={name}"})
 
 
 @admin.post(P + "/interviews/{iid}/exclude")

@@ -8,6 +8,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { call, pick, type Answer, type Detail } from "@/lib/api";
 import { useWords } from "./answers";
 import { ExportBar, ReportHead } from "./export";
+import { PersonReport } from "./person-report";
 import { useSession } from "./session";
 import { useFmt } from "./shell";
 import { Badge, Loading, StatusBadge, useLoad } from "./ui";
@@ -53,8 +54,10 @@ export function InterviewView({ id, embedded = false }: { id: string; embedded?:
   const shop = d.topic?.builtin !== false;
   const topicTitle = d.topic ? pick(d.topic, locale, "title_") : "";
   const subject = d.topic && !shop ? pick(d.topic, locale, "subject_") : "";
-  const summary = () => [`*${topicTitle}*`, `${subject ? subject + ": " : ""}${d.shop_name}`, `${label(d.district)} · ${date(d.started_at)}`, "",
-    ...d.answers.map((a, i) => `${n(i + 1)}. ${shop ? slot(a.slot) : a.question}\n   ${a.status === "answered" || a.status === "needs_review" ? fact(a.slot, a.value, a.options) || "–" : t(a.status as "unknown")}`)].join("\n");
+  const summary = () => [`*ShopInsight AI · ${t("waHead")}*`, `*${topicTitle}*`, `${subject ? subject + ": " : ""}${d.shop_name}`,
+    `${label(d.district)} · ${date(d.started_at)} · ${t("of", { done: n(d.progress.resolved), total: n(d.progress.total) })}`, "",
+    ...d.answers.map((a, i) => `${n(i + 1)}. ${shop ? slot(a.slot) : a.question}\n   ➤ *${a.status === "answered" || a.status === "needs_review" ? fact(a.slot, a.value, a.options) || "–" : t(a.status as "unknown")}*`),
+    "", t("waFoot")].join("\n");
 
   return (
     <article ref={box} className="space-y-5">
@@ -80,7 +83,7 @@ export function InterviewView({ id, embedded = false }: { id: string; embedded?:
           <div className="no-print flex flex-wrap gap-2">
             {open && <Link className="btn !py-2.5" href={`/interview?id=${d.id}`}><Play className="size-4" />{t("continue")}</Link>}
             {admin && !d.is_sample && <button className="btn-ghost" disabled={busy} onClick={() => void act(`/interviews/${d.id}/exclude`, { excluded: !d.excluded })}><FlaskConical className="size-4" />{d.excluded ? t("include") : t("exclude")}</button>}
-            {!embedded && (admin ? <ExportBar target={box} name={`${d.shop_name} - ${topicTitle}`} summary={summary} /> : <button className="btn-ghost" onClick={() => window.print()}><Printer className="size-4" />{t("print")}</button>)}
+            {!embedded && (admin ? <ExportBar target={box} name={`${d.shop_name} - ${topicTitle}`} summary={summary} doc={<PersonReport d={d} />} /> : <button className="btn-ghost" onClick={() => window.print()}><Printer className="size-4" />{t("print")}</button>)}
           </div>
         </div>
         {d.excluded && <p className="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-950">{t("excludedNote")}</p>}

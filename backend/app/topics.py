@@ -300,6 +300,38 @@ def assign(user_id: str, body: AssignIn):
         return {"ok": True}
 
 
+class PeopleIn(BaseModel):
+    user_ids: list[str] = Field(max_length=2000)
+
+
+@admin.post(P + "/topics/{topic_id}/people")
+def set_people(topic_id: str, body: PeopleIn):
+    """Exactly these people get this topic. Someone who had only the topics for everyone keeps those too,
+    so adding a topic never takes another away; someone left with nothing goes back to the topics for everyone."""
+    with Session() as s:
+        t = s.get(Topic, topic_id)
+        if not t:
+            raise HTTPException(404, "not_found")
+        want = set(body.user_ids)
+        if len(list(s.scalars(select(User.id).where(User.id.in_(want))))) != len(want):
+            raise HTTPException(422, "unknown_user")
+        have: dict[str, set[str]] = {}
+        for ut in s.scalars(select(UserTopic)):
+            have.setdefault(ut.user_id, set()).add(ut.topic_id)
+        defaults = list(s.scalars(select(Topic.id).where(Topic.is_default.is_(True), Topic.archived.is_(False))))
+        for u in want:
+            mine = have.get(u, set())
+            if topic_id in mine:
+                continue
+            extra = [d for d in defaults if d != topic_id] if not mine else []
+            s.add_all(UserTopic(user_id=u, topic_id=x) for x in [topic_id, *extra])
+        gone = [u for u, mine in have.items() if topic_id in mine and u not in want]
+        if gone:
+            s.execute(delete(UserTopic).where(UserTopic.topic_id == topic_id, UserTopic.user_id.in_(gone)))
+        s.commit()
+        return {"ok": True, "people": len(want)}
+
+
 # ---------- AI draft ----------
 class DraftIn(BaseModel):
     title: str = Field(min_length=3, max_length=120)

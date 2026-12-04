@@ -4,6 +4,7 @@ import { Archive, ArchiveRestore, BarChart3, Layers, Pencil, Plus, Star, Store, 
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useState } from "react";
+import { AssignPeople } from "@/components/assign-people";
 import { useFmt } from "@/components/shell";
 import { Badge, Loading, useLoad } from "@/components/ui";
 import { call, pick, type TopicFull } from "@/lib/api";
@@ -49,6 +50,7 @@ export default function Topics() {
           </dl>
           <p className="text-xs text-muted">{t("updated", { d: date(x.updated_at) })}</p>
           <div className="mt-auto flex flex-wrap gap-2 border-t border-line pt-4">
+            {!x.archived && <AssignPeople topic={x.id} title={pick(x, locale, "title_")} onDone={reload} className="btn" />}
             <Link className="btn-ghost" href={x.builtin ? "/admin" : `/admin?topic=${x.id}`}><BarChart3 className="size-4" />{t("report")}</Link>
             {!x.builtin && <Link className="btn-ghost" href={`/admin/topics/edit?id=${x.id}`}><Pencil className="size-4" />{t("edit")}</Link>}
             {!x.archived && <button className="btn-ghost" disabled={busy} aria-pressed={x.is_default} onClick={() => void act(`/topics/${x.id}/flags`, { is_default: !x.is_default })}><Star className={`size-4 ${x.is_default ? "fill-amber-400 text-amber-500" : ""}`} />{x.is_default ? t("undefault") : t("makeDefault")}</button>}
