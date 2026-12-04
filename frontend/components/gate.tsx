@@ -48,7 +48,7 @@ function Welcome({ state, onRetry, onIn }: { state: "loading" | "out" | "down"; 
   return (
     <div className="grid min-h-dvh flex-1 lg:grid-cols-2">
       <section className="night flex flex-col justify-between gap-8 p-6 text-white sm:p-10 lg:p-14">
-        <div className="flex items-center justify-between gap-4"><Logo light /><LangSwitch className="btn-night" /></div>
+        <div className="flex items-center justify-between gap-4"><Logo light /><LangSwitch dark /></div>
         <div className="max-w-lg">
           <h1 className="text-3xl font-bold sm:text-4xl lg:text-5xl">{t("hero")}</h1>
           <ul className="mt-8 hidden space-y-4 text-emerald-50/85 sm:block">

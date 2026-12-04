@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, or_, select, text
+from sqlalchemy import delete, func, or_, select, text, update
 
 from pipeline import etl
 
@@ -563,13 +563,18 @@ def exclude(iid: str, body: ExcludeIn, me: Me = Depends(require)):
 def delete_interview(iid: str, me: Me = Depends(require)):
     """For a shopkeeper who withdraws. Removes the interview and everything derived from it."""
     with Session() as s:
-        iv = get_iv(s, iid, me)
-        for m in (ReviewItem, Extraction, SlotState, Message, Consent):
-            s.execute(delete(m).where(m.interview_id == iid))
-        s.delete(iv)
+        get_iv(s, iid, me)
+        _drop(s, [iid])
         s.commit()
     etl.run()
     return {"ok": True}
+
+
+def _drop(s, ids: list[str]) -> None:
+    """Removes interviews and everything derived from them."""
+    for m in (ReviewItem, Extraction, SlotState, Message, Consent):
+        s.execute(delete(m).where(m.interview_id.in_(ids)))
+    s.execute(delete(Interview).where(Interview.id.in_(ids)))
 
 
 @admin.get(P + "/users")
@@ -601,6 +606,51 @@ def users():
                         "is_admin": u.email.lower() in admins, "devices": devices.get(u.id, 0), **c_,
                         "topic_ids": assigned.get(u.id, []), "uses_default": u.id not in assigned, "default_ids": defaults})
         return out
+
+
+@admin.get(P + "/users/{user_id}/report")
+def user_report(user_id: str):
+    """One person: their account and every interview they gave, with the checked answers."""
+    account = next((u for u in users() if u["id"] == user_id), None)
+    if not account:
+        raise HTTPException(404, "not_found")
+    with Session() as s:
+        ivs = s.scalars(select(Interview).where(Interview.user_id == user_id).order_by(Interview.started_at.desc()).limit(100))
+        items = []
+        for iv in ivs:
+            answers = [{k: a[k] for k in ("slot", "section", "kind", "options", "question", "status", "value", "quote")}
+                       for a in eng.summary(s, iv)] if iv.status in ("completed", "asking") else []
+            items.append({**_row(s, iv), "topic": topic_brief(s, iv), "answers": answers})
+    return {"account": account, "interviews": items}
+
+
+class DeleteUserIn(BaseModel):
+    interviews: Literal["keep", "delete"] = "keep"
+
+
+@admin.post(P + "/users/{user_id}/delete")
+def delete_user(user_id: str, body: DeleteUserIn, me: Me = Depends(require)):
+    """The researcher removes an account. Its interviews stay as research data pointing to nobody,
+    unless the researcher chose to remove them too. An admin account is never removed this way."""
+    with Session() as s:
+        u = s.get(User, user_id)
+        if not u:
+            raise HTTPException(404, "not_found")
+        if u.email.lower() in auth.admin_emails() or user_id == me.user_id:
+            raise HTTPException(409, "admin_account")
+        ids = list(s.scalars(select(Interview.id).where(Interview.user_id == user_id)))
+        if body.interviews == "delete":
+            _drop(s, ids)
+        else:
+            s.execute(update(Interview).where(Interview.user_id == user_id).values(user_id="deleted"))
+        s.execute(delete(profiles.UserPhoto).where(profiles.UserPhoto.user_id == user_id))
+        s.execute(delete(tp.UserTopic).where(tp.UserTopic.user_id == user_id))
+        s.execute(delete(auth.AuthSession).where(auth.AuthSession.user_id == user_id))
+        s.delete(u)
+        s.commit()
+    if ids and body.interviews == "delete":
+        etl.run()
+    return {"ok": True, "interviews": len(ids), "removed": body.interviews == "delete"}
 
 
 app.include_router(api)

@@ -160,3 +160,39 @@ def test_topic_people(person):
     assert a.post(f"{P}/topics/nope/people", json={"user_ids": []}).status_code == 404
     assert u1.post(f"{P}/topics/{t['id']}/people", json={"user_ids": []}).status_code == 403
     a.__exit__(None, None, None)
+
+
+def test_user_report(person):
+    """One person's page: their account and their interviews with answers, for the researcher only."""
+    a = admin_client()
+    u = person()
+    email = u.get(P + "/auth/me").json()["email"]
+    uid = next(x["id"] for x in a.get(P + "/users").json() if x["email"] == email)
+    iid = start(u, shop_name="Dokan-9").json()["id"]
+    r = a.get(f"{P}/users/{uid}/report").json()
+    assert r["account"]["email"] == email and "password_hash" not in r["account"]
+    assert [i["id"] for i in r["interviews"]] == [iid] and r["interviews"][0]["topic"]["id"] == topics.SHOP
+    assert a.get(f"{P}/users/nobody/report").status_code == 404
+    assert u.get(f"{P}/users/{uid}/report").status_code == 403
+    a.__exit__(None, None, None)
+
+
+def test_admin_deletes_people(person):
+    """The researcher can remove an account, keeping its interviews as anonymous data or removing them too."""
+    a = admin_client()
+    ids = {}
+    for name in ("keep", "drop"):
+        u = person()
+        email = u.get(P + "/auth/me").json()["email"]
+        uid = next(x["id"] for x in a.get(P + "/users").json() if x["email"] == email)
+        ids[name] = (uid, start(u, shop_name=f"D-{name}").json()["id"], u)
+    assert a.post(f"{P}/users/{ids['keep'][0]}/delete", json={"interviews": "keep"}).json()["removed"] is False
+    assert a.get(f"{P}/interviews/{ids['keep'][1]}").status_code == 200  # the research data stays
+    assert ids["keep"][2].get(P + "/auth/me").status_code == 401  # signed out everywhere
+    assert a.post(f"{P}/users/{ids['drop'][0]}/delete", json={"interviews": "delete"}).json()["interviews"] == 1
+    assert a.get(f"{P}/interviews/{ids['drop'][1]}").status_code == 404
+    assert all(x["id"] not in (ids["keep"][0], ids["drop"][0]) for x in a.get(P + "/users").json())
+    assert a.post(f"{P}/users/nobody/delete", json={}).status_code == 404
+    other = person()
+    assert other.post(f"{P}/users/{ids['keep'][0]}/delete", json={}).status_code == 403
+    a.__exit__(None, None, None)

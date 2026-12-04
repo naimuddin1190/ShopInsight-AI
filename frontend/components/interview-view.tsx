@@ -83,6 +83,7 @@ export function InterviewView({ id, embedded = false }: { id: string; embedded?:
           <div className="no-print flex flex-wrap gap-2">
             {open && <Link className="btn !py-2.5" href={`/interview?id=${d.id}`}><Play className="size-4" />{t("continue")}</Link>}
             {admin && !d.is_sample && <button className="btn-ghost" disabled={busy} onClick={() => void act(`/interviews/${d.id}/exclude`, { excluded: !d.excluded })}><FlaskConical className="size-4" />{d.excluded ? t("include") : t("exclude")}</button>}
+            {admin && !d.is_sample && <button data-del-iv className="btn-ghost !text-red-700 hover:!border-red-200 hover:!bg-red-50" disabled={busy} onClick={() => { if (window.confirm(t("deleteAsk"))) void act(`/interviews/${d.id}/delete`, {}, () => router.replace("/admin/interviews")); }}><Trash2 className="size-4" />{t("delete")}</button>}
             {!embedded && (admin ? <ExportBar target={box} name={`${d.shop_name} - ${topicTitle}`} summary={summary} doc={<PersonReport d={d} />} /> : <button className="btn-ghost" onClick={() => window.print()}><Printer className="size-4" />{t("print")}</button>)}
           </div>
         </div>
@@ -112,7 +113,7 @@ export function InterviewView({ id, embedded = false }: { id: string; embedded?:
 
       {admin && <details className="card no-print"><summary className="font-bold">{t("technical")}</summary>
         <ul className="mt-4 space-y-2 text-sm">{d.consents?.map((c, i) => <li key={i} className="flex flex-wrap items-center gap-3"><span className="min-w-40">{t(`consent_${c.kind}` as "consent_research")}</span><Badge tone={c.granted ? "good" : "plain"}>{c.granted ? t("yes") : t("no")}</Badge><span className="text-muted">{time(c.created_at)}</span></li>)}</ul>
-        {!d.is_sample && <button className="btn-ghost mt-5 !text-red-700" disabled={busy} onClick={() => { if (window.confirm(t("deleteAsk"))) void act(`/interviews/${d.id}/delete`, {}, () => router.replace("/admin/interviews")); }}><Trash2 className="size-4" />{t("delete")}</button>}</details>}
+</details>}
     </article>
   );
 }

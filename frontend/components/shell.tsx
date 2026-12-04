@@ -1,10 +1,10 @@
 "use client";
 
-import { ClipboardCheck, Ellipsis, Languages, Layers, LayoutDashboard, ListChecks, LogOut, MessagesSquare, Mic, Settings2, UserRound, Users, X, type LucideIcon } from "lucide-react";
+import { ClipboardCheck, Ellipsis, Layers, LayoutDashboard, ListChecks, LogOut, MessagesSquare, Mic, Settings2, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { NextIntlClientProvider, useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Avatar } from "./avatar";
 import { Gate } from "./gate";
 import { InstallButton, LogoMark } from "./install";
@@ -103,10 +103,41 @@ export function Logo({ light = false, compact = false }: { light?: boolean; comp
   );
 }
 
-export function LangSwitch({ className = "btn-ghost" }: { className?: string }) {
+/** Bangladesh: a red disc, a little toward the hoist, on bottle green. */
+function FlagBD() {
+  return <svg viewBox="0 0 10 6" className="h-3.5 w-[1.4rem] shrink-0 rounded-[3px] shadow-[0_0_0_1px_rgb(0_0_0/0.08)]" aria-hidden="true"><rect width="10" height="6" fill="#006a4e" /><circle cx="4.5" cy="3" r="2" fill="#f42a41" /></svg>;
+}
+
+/** United Kingdom: the Union Flag. */
+function FlagUK() {
+  const id = useId();
+  return (
+    <svg viewBox="0 0 60 30" className="h-3.5 w-[1.4rem] shrink-0 overflow-hidden rounded-[3px] shadow-[0_0_0_1px_rgb(0_0_0/0.08)]" aria-hidden="true">
+      <clipPath id={id}><path d="M30,15 h30 v15 z v15 h-30 z h-30 v-15 z v-15 h30 z" /></clipPath>
+      <path d="M0,0 v30 h60 v-30 z" fill="#012169" />
+      <path d="M0,0 L60,30 M60,0 L0,30" stroke="#fff" strokeWidth="6" />
+      <path d="M0,0 L60,30 M60,0 L0,30" clipPath={`url(#${id})`} stroke="#C8102E" strokeWidth="4" />
+      <path d="M30,0 v30 M0,15 h60" stroke="#fff" strokeWidth="10" />
+      <path d="M30,0 v30 M0,15 h60" stroke="#C8102E" strokeWidth="6" />
+    </svg>
+  );
+}
+
+/** Bangla or English, each with its flag; the chosen one is lifted. */
+export function LangSwitch({ dark = false, compact = false }: { dark?: boolean; compact?: boolean }) {
   const t = useTranslations("app");
   const locale = useLocale();
-  return <button data-lang-switch onClick={() => setLocale(locale === "bn" ? "en" : "bn")} className={className}><Languages className="size-4" /><span className="max-[400px]:text-xs">{t("switch")}</span></button>;
+  const opts: ["bn" | "en", ReactNode, string][] = [["bn", <FlagBD key="bd" />, "বাংলা"], ["en", <FlagUK key="uk" />, "English"]];
+  return (
+    <div role="group" aria-label={t("language")} data-lang-switch className={`flex shrink-0 gap-0.5 rounded-xl p-1 ${dark ? "bg-white/10 ring-1 ring-white/15" : "bg-canvas ring-1 ring-line"}`}>
+      {opts.map(([k, flag, name]) => {
+        const on = locale === k;
+        return <button key={k} data-ui-lang={k} aria-pressed={on} title={name} onClick={() => setLocale(k)}
+          className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold transition ${on ? (dark ? "bg-white text-ink shadow-sm" : "bg-white text-ink shadow-sm") : dark ? "text-white/70 hover:text-white" : "text-muted hover:text-ink"}`}>
+          {flag}<span className={compact ? "max-sm:sr-only" : ""}>{k === "bn" ? "বাং" : "EN"}</span></button>;
+      })}
+    </div>
+  );
 }
 
 export async function leave() {
@@ -128,7 +159,7 @@ function Header() {
         <nav className="hidden gap-1 rounded-2xl bg-canvas p-1 lg:flex">
           {links.map(([href, label, Icon]) => <Link key={href} href={href} aria-current={active(href) ? "page" : undefined} className={`flex items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition ${active(href) ? "bg-white text-brand shadow-sm" : "text-muted hover:text-ink"}`}><Icon className="size-4" />{label}</Link>)}
         </nav>
-        <LangSwitch className="btn-ghost max-sm:!px-2.5 max-sm:[&>span]:sr-only" />
+        <LangSwitch compact />
         {me.email && <Link href="/profile" aria-label={t("profile")} title={`${me.name} · ${me.email}`} aria-current={path === "/profile" ? "page" : undefined} className="rounded-full ring-2 ring-transparent transition hover:ring-brand aria-[current]:ring-brand"><Avatar src={photoUrl(me.photo)} name={me.name} /></Link>}
         <button data-logout className="btn-ghost max-sm:!px-2.5" aria-label={t("logout")} title={t("logout")} onClick={() => void leave()}><LogOut className="size-5" /><span className="hidden sm:inline">{t("logout")}</span></button>
       </div>

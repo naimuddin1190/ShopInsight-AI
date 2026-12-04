@@ -27,12 +27,12 @@ export default function Overview() {
       <nav aria-label={t("quick")} className="no-print grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">{quick.map(([href, label, Icon]) => (
         <Link key={href} href={href} className="group flex items-center gap-3 rounded-2xl border border-line bg-white p-3 text-sm font-semibold shadow-sm transition hover:border-brand/40 hover:shadow-md sm:p-4">
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand transition group-hover:bg-brand group-hover:text-white"><Icon className="size-5" /></span><span className="min-w-0 leading-snug">{label}</span></Link>))}</nav>
-      <div className="no-print -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" role="tablist" aria-label={t("pick")}>
+      <div className="no-print flex flex-wrap gap-2" role="tablist" aria-label={t("pick")}>
         {live.map((x) => (
           <button key={x.id} role="tab" aria-selected={x.id === chosen} onClick={() => router.replace(x.id === "shop" ? "/admin" : `/admin?topic=${x.id}`, { scroll: false })}
-            className={`flex shrink-0 items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold transition ${x.id === chosen ? "border-brand bg-brand text-white shadow-sm" : "border-line bg-white text-muted hover:border-brand/40 hover:text-ink"}`}>
-            {x.builtin ? <Store className="size-4" /> : <Layers className="size-4" />}{pick(x, locale, "title_")}<span className={`rounded-full px-2 text-xs tabular-nums ${x.id === chosen ? "bg-white/20" : "bg-canvas"}`}>{n(x.interviews)}</span></button>))}
-        <Link href="/admin/topics/edit" className="flex shrink-0 items-center gap-1.5 rounded-full border border-dashed border-line px-4 py-2 text-sm font-semibold text-muted transition hover:border-brand hover:text-brand"><Plus className="size-4" />{t("new")}</Link>
+            className={`flex min-w-0 max-w-full items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold transition ${x.id === chosen ? "border-brand bg-brand text-white shadow-sm" : "border-line bg-white text-muted hover:border-brand/40 hover:text-ink"}`}>
+            {x.builtin ? <Store className="size-4 shrink-0" /> : <Layers className="size-4 shrink-0" />}<span className="truncate">{pick(x, locale, "title_")}</span><span className={`shrink-0 rounded-full px-2 text-xs tabular-nums ${x.id === chosen ? "bg-white/20" : "bg-canvas"}`}>{n(x.interviews)}</span></button>))}
+        <Link href="/admin/topics/edit" className="flex items-center gap-1.5 rounded-full border border-dashed border-line px-4 py-2 text-sm font-semibold text-muted transition hover:border-brand hover:text-brand"><Plus className="size-4" />{t("new")}</Link>
       </div>
       {chosen === "shop" ? <ShopOverview /> : <TopicReportView key={chosen} id={chosen} sample={sample} />}
     </div>

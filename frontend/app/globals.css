@@ -42,7 +42,9 @@ button:not(:disabled), summary, select, label:has(input[type="checkbox"]) { curs
   .eyebrow { @apply text-xs font-semibold uppercase tracking-wider text-brand; }
   .only-export { display: none; }
   .exporting .only-export { display: block; }
-  .exporting .no-export { display: none !important; }
+  .exporting .no-export, .exporting .no-print { display: none !important; }
+  /* Layered gradients do not survive the copy into a PDF; paper gets the same dark green, flat. */
+  .exporting .night { background: #0a3a31 !important; }
   .export-wide { width: 900px !important; max-width: none !important; }
   /* The paper copy of a report: drawn off screen, at A4 proportions, whatever the screen. */
   .print-doc { position: fixed; left: -12000px; top: 0; width: 820px; pointer-events: none; }

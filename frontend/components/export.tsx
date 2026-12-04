@@ -33,15 +33,20 @@ async function makePdf(root: HTMLElement, name: string): Promise<File> {
       if (last && Math.abs(last[0].getBoundingClientRect().top - b.getBoundingClientRect().top) < 3) last.push(b); else rows.push([b]);
     }
     let prev: number | null = null; // where the previous row ended on screen
-    for (const row of rows) {
+    const tall = (row: HTMLElement[]) => Math.max(...row.map((b) => b.getBoundingClientRect().height)) * mm;
+    for (const [i, row] of rows.entries()) {
       // Keep the space the screen leaves between blocks, within reason.
       const rowTop = Math.min(...row.map((b) => b.getBoundingClientRect().top));
       if (prev !== null && y > A4.margin) y += Math.min(8, Math.max(0, (rowTop - prev) * mm));
       prev = Math.max(...row.map((b) => b.getBoundingClientRect().bottom));
-      const shots = await Promise.all(row.map(async (b) => ({ b, c: await toCanvas(b, { pixelRatio: 2, backgroundColor: "#ffffff", filter: skip, cacheBust: false }) })));
+      // A block keeps its own colour (a dark card stays dark); only a see-through block gets white paper.
+      const paperOf = (b: HTMLElement) => { const c = getComputedStyle(b).backgroundColor; return c && c !== "rgba(0, 0, 0, 0)" && c !== "transparent" ? c : "#ffffff"; };
+      const shots = await Promise.all(row.map(async (b) => ({ b, c: await toCanvas(b, { pixelRatio: 2, backgroundColor: paperOf(b), filter: skip, cacheBust: false }) })));
       const h = Math.max(...shots.map(({ b }) => b.getBoundingClientRect().height)) * mm;
       if (row.length > 1 || h <= bottom - A4.margin) {
-        if (y + h > bottom) { pdf.addPage(); y = A4.margin; }
+        // A heading (data-keep) never ends a page: it moves on with what follows it.
+        const next = row[0].hasAttribute("data-keep") && rows[i + 1] ? Math.min(tall(rows[i + 1]), 60) + 8 : 0;
+        if (y + h + next > bottom && y > A4.margin) { pdf.addPage(); y = A4.margin; }
         for (const { b, c } of shots) {
           const r = b.getBoundingClientRect();
           pdf.addImage(c, "JPEG", A4.margin + (r.left - left) * mm, y, r.width * mm, r.height * mm, undefined, "FAST");
@@ -144,7 +149,7 @@ export function ExportBar({ target, name, summary, dark = false, doc, children }
       <button className={`${cls} ${dark ? "" : "!border-[#25d366]/40 hover:!bg-[#25d366]/10"}`} disabled={!!busy} onClick={() => void whatsapp()}>{busy === "wa" ? <LoaderCircle className="size-4 animate-spin" /> : <Share2 className={`size-4 ${dark ? "text-emerald-300" : "text-[#1da851]"}`} />}WhatsApp</button>
       {children}
       {note && <span role="status" className={`col-span-2 basis-full text-xs ${dark ? "text-emerald-50/80" : "text-muted"}`}>{note}</span>}
-      {busy && <div role="status" className="fixed inset-0 z-[60] grid place-items-center bg-white/70 backdrop-blur-sm"><span className="flex items-center gap-3 rounded-2xl bg-white px-5 py-4 font-semibold text-ink shadow-xl ring-1 ring-line"><LoaderCircle className="size-5 animate-spin text-brand" />{t("making")}</span></div>}
+      {busy && createPortal(<div role="status" className="fixed inset-0 z-[60] grid place-items-center bg-white/70 backdrop-blur-sm"><span className="flex items-center gap-3 rounded-2xl bg-white px-5 py-4 font-semibold text-ink shadow-xl ring-1 ring-line"><LoaderCircle className="size-5 animate-spin text-brand" />{t("making")}</span></div>, document.body)}
       {host && doc && createPortal(<div ref={paper} className="paper">{doc}</div>, host)}
     </div>
   );

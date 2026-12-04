@@ -35,7 +35,8 @@ export type Account = {
   interviews: number; completed: number; topics: Record<string, number>; has_password: boolean; is_admin: boolean; devices: number;
   topic_ids: string[]; uses_default: boolean; default_ids: string[];
 };
-export type Kind = "text" | "amount" | "taka" | "yesno" | "choice" | "multi";
+export type UserReport = { account: Account; interviews: (Omit<Row, "topic"> & { topic: TopicBrief; answers: Answer[] })[] };
+export type Kind ="text" | "amount" | "taka" | "yesno" | "choice" | "multi";
 export type Option = { key?: string; bn: string; en: string };
 export type Question = { key?: string; kind: Kind; bn: string; en: string; options: Option[] };
 export type Topic = TopicBrief & { intro_bn: string; intro_en: string; languages: ("bn" | "en")[]; questions: number | null };

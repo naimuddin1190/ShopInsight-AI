@@ -9,7 +9,7 @@ export const SampleContext = createContext(false);
 export const useSample = () => useContext(SampleContext);
 
 export function Group({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="space-y-4"><h2 data-block className="pt-2 text-xl font-bold">{title}</h2><div className="grid gap-5 lg:grid-cols-6">{children}</div></section>;
+  return <section className="space-y-4"><h2 data-block data-keep className="pt-2 text-xl font-bold">{title}</h2><div className="grid gap-5 lg:grid-cols-6">{children}</div></section>;
 }
 
 export function Counts({ title, note, data, label, span = "lg:col-span-3" }: { title: string; note: string; data: Count[]; label: (k: string) => string; span?: string }) {
