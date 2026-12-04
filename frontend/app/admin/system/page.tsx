@@ -7,6 +7,7 @@ import { useState } from "react";
 import { C } from "@/components/charts";
 import { useFmt } from "@/components/shell";
 import { Badge, Loading, Notice, useLoad } from "@/components/ui";
+import { WorkflowMap } from "@/components/workflow";
 import { call, type EtlOverview, type Run } from "@/lib/api";
 
 const STEPS: [string, LucideIcon][] = [["extract", DatabaseZap], ["clean", Eraser], ["validate", ShieldCheck], ["transform", Shuffle], ["load", Upload]];
@@ -19,6 +20,7 @@ export default function System() {
   const td = useTranslations("dash");
   const ta = useTranslations("app");
   const ts = useTranslations("steps");
+  const tw = useTranslations("wf");
   const { n, time } = useFmt();
   const runs = useLoad<Run[]>("/etl/runs");
   const ov = useLoad<EtlOverview>("/etl/overview");
@@ -60,12 +62,22 @@ export default function System() {
       </section>
       {failed && <Notice tone="error" onClose={() => setFailed(false)}>{ta("error")}</Notice>}
 
+      <section className="card overflow-hidden">
+        <Head title={tw("title")} sub={tw("sub")} />
+        <WorkflowMap s={{ interviews: o.raw.interviews ?? 0, messages: o.raw.messages ?? 0, extractions: o.raw.extractions ?? 0, raw: Object.values(o.raw).reduce((a, b) => a + b, 0),
+          facts: FACTS.reduce((a, f) => a + (o.tables[f] ?? 0), 0), open, run: run ? `${td(run.status)} · ${time(run.started_at)}` : tw("sNever") }} />
+        <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1 border-t border-line pt-3 text-xs text-muted">
+          <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-full bg-emerald-400" />{tw("legendDot")}</span>
+          <span className="inline-flex items-center gap-1.5"><i className="h-0.5 w-4 border-t-2 border-dashed border-amber-600" />{tw("legendReview")}</span>
+        </div>
+      </section>
+
       <section className="card">
         <Head title={t("flow")} sub={t("flowSub")} />
         {!run ? <p className="text-sm text-muted">{t("never")}</p> : <ol className="flex flex-col gap-0 lg:flex-row lg:items-stretch">
           {STEPS.map(([k, Icon], i) => { const s = step(k); const lost = s ? Math.max(0, s.rows_in - s.rows_out) : 0; return (
             <li key={k} className="flex flex-col items-center lg:flex-1 lg:flex-row">
-              <div className="w-full rounded-2xl border border-line bg-gradient-to-b from-white to-canvas/60 p-4 shadow-sm lg:min-h-full">
+              <div className={`${busy ? "wf-node " : ""}w-full rounded-2xl border border-line bg-gradient-to-b from-white to-canvas/60 p-4 shadow-sm lg:min-h-full`} style={busy ? { animationDelay: `${i * 0.3}s`, animationDuration: "1.5s" } : undefined}>
                 <div className="flex items-center gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand text-white shadow-sm"><Icon className="size-5" /></span>
                   <div className="min-w-0"><p className="text-[11px] font-semibold uppercase tracking-wide text-muted">{t("stepN", { n: n(i + 1) })}</p><h3 className="font-bold leading-tight">{ts(k as "extract")}</h3></div></div>
                 <p className="mt-2 text-xs leading-relaxed text-muted">{t(`d_${k}` as "d_extract")}</p>
