@@ -125,7 +125,7 @@ def test_daily_limit_and_voice_consent(person, monkeypatch):
 def test_live_token_gets_the_chosen_voice(person, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "k")
     got = []
-    monkeypatch.setattr(live, "create_token", lambda q, f, lang, voice: got.append(voice) or "t")
+    monkeypatch.setattr(live, "create_token", lambda q, f, lang, voice, topic=None: got.append(voice) or "t")
     c = person()
     for v in ("female", "male"):
         iid = start(c, mode="voice", allow_voice=True, allow_ai=True, voice=v).json()["id"]

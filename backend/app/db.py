@@ -70,6 +70,7 @@ class Interview(Base):
     current_slot: Mapped[str | None] = mapped_column(String)
     is_sample: Mapped[bool] = mapped_column(Boolean, default=False)
     user_id: Mapped[str | None] = mapped_column(String, index=True)  # empty: taken by the researcher
+    topic_id: Mapped[str | None] = mapped_column(String, index=True, default="shop")  # what the interview is about
     mode: Mapped[str | None] = mapped_column(String, default="text")  # text | voice
     voice: Mapped[str | None] = mapped_column(String, default="female")  # female | male
     excluded: Mapped[bool] = mapped_column(Boolean, default=False)  # a trial run: kept, but out of every figure
@@ -171,6 +172,11 @@ _ready = False
 def init_db() -> None:
     global _ready
     if not _ready:
+        from . import topics  # noqa: F401  its tables belong to the same schema
+
         Base.metadata.create_all(engine)
         _add_missing_columns()
+        with Session() as s:
+            topics.ensure_builtin(s)
+            s.commit()
         _ready = True

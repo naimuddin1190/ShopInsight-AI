@@ -25,6 +25,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from . import auth
 from .auth import COOKIE, AuthSession, GoogleIn, Me, admin_emails, require, require_admin
 from .db import Base, Interview, Session, User
+from .topics import UserTopic
 
 FRESH_MINUTES = 10
 MAX_PHOTO = 150_000
@@ -247,6 +248,7 @@ def delete_account(request: Request, me: Me = Depends(me_user)):
             raise HTTPException(403, "confirm_first")
         s.execute(update(Interview).where(Interview.user_id == me.user_id).values(user_id="deleted"))
         s.execute(delete(UserPhoto).where(UserPhoto.user_id == me.user_id))
+        s.execute(delete(UserTopic).where(UserTopic.user_id == me.user_id))
         s.execute(delete(AuthSession).where(AuthSession.user_id == me.user_id))
         s.execute(delete(User).where(User.id == me.user_id))
         s.commit()

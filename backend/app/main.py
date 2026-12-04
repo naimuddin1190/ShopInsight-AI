@@ -26,6 +26,7 @@ from . import catalog as c
 from . import engine as eng
 from . import live
 from . import profile as profiles
+from . import topics as tp
 from . import voice as voice_clips
 from .auth import Me, require, require_admin
 
@@ -42,6 +43,8 @@ app = FastAPI(title="ShopInsight AI (demo)", version="0.2", lifespan=lifespan,
               **({"docs_url": None, "redoc_url": None, "openapi_url": None} if auth.HOSTED else {}))
 app.include_router(auth.router)
 app.include_router(profiles.router)  # each route checks the person itself
+app.include_router(tp.mine)
+app.include_router(tp.admin)
 # Every data route goes on one of these two, so none can be left unprotected.
 api = APIRouter(dependencies=[Depends(require)])  # signed-in people, each limited to their own interviews
 admin = APIRouter(dependencies=[Depends(require_admin)])  # the researcher only
@@ -56,6 +59,7 @@ def health():
 
 
 class StartIn(BaseModel):
+    topic_id: str = Field(default=tp.SHOP, max_length=40)
     shop_name: str = Field(min_length=1, max_length=120)
     district: str
     language_mode: Literal["bn", "en", "auto"] = "auto"
@@ -88,9 +92,15 @@ class DecisionIn(BaseModel):
     decision: Literal["accept", "reject"]
 
 
+def topic_brief(s, iv: Interview) -> dict:
+    t = eng.topic_of(s, iv)
+    return {"id": t.id, "title_bn": t.title_bn, "title_en": t.title_en, "subject_bn": t.subject_bn, "subject_en": t.subject_en,
+            "builtin": t.builtin}
+
+
 def view(s, iv: Interview, degraded=False) -> dict:
     msgs = s.scalars(select(Message).where(Message.interview_id == iv.id).order_by(Message.seq))
-    return {"id": iv.id, "status": iv.status, "shop_name": iv.shop_name, "district": iv.district,
+    return {"id": iv.id, "status": iv.status, "shop_name": iv.shop_name, "district": iv.district, "topic": topic_brief(s, iv),
             "reply_language": iv.reply_language, "allow_ai": iv.allow_ai, "is_sample": iv.is_sample,
             "started_at": iv.started_at, "completed_at": iv.completed_at, "mode": iv.mode or "text",
             "voice": iv.voice or "female", "excluded": bool(iv.excluded), "progress": eng.progress(s, iv), "ai_degraded": degraded,
@@ -136,17 +146,21 @@ def create(body: StartIn, me: Me = Depends(require)):
     if not body.shop_name.strip():
         raise HTTPException(422, "shop_name_required")
     with Session() as s:
+        if body.topic_id not in tp.allowed_ids(s, me):
+            raise HTTPException(403, "topic_not_assigned")
         if not me.is_admin and s.scalar(select(func.count()).select_from(Interview).where(
                 Interview.user_id == me.user_id, Interview.started_at > day_ago())) >= daily_limit():
             raise HTTPException(429, "daily_limit")  # protects the free AI quota
+        if body.language_mode != "auto" and body.language_mode not in tp.languages(s.get(tp.Topic, body.topic_id)):
+            raise HTTPException(422, "language_not_written")
         iv = eng.start(s, body.shop_name.strip(), body.district, body.language_mode, body.allow_ai, body.allow_voice,
-                       user_id=me.user_id, mode=body.mode, voice=body.voice)
+                       user_id=me.user_id, mode=body.mode, voice=body.voice, topic_id=body.topic_id)
         s.commit()
         return view(s, iv)
 
 
 def _row(s, i: Interview) -> dict:
-    return {"id": i.id, "shop_name": i.shop_name, "district": i.district, "status": i.status, "mode": i.mode or "text",
+    return {"id": i.id, "topic_id": i.topic_id or tp.SHOP, "shop_name": i.shop_name, "district": i.district, "status": i.status, "mode": i.mode or "text",
             "started_at": i.started_at, "completed_at": i.completed_at, "is_sample": i.is_sample,
             "excluded": bool(i.excluded), "progress": eng.progress(s, i)}
 
@@ -168,7 +182,7 @@ def my_interviews(me: Me = Depends(require)):
 
 
 @admin.get(P + "/interviews")
-def list_interviews(include_sample: bool = False, status: str = "", district: str = "", q: str = Query("", max_length=100),
+def list_interviews(include_sample: bool = False, status: str = "", district: str = "", topic: str = "", q: str = Query("", max_length=100),
                     offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
     with Session() as s:
         stmt = select(Interview).outerjoin(User, User.id == Interview.user_id)
@@ -184,6 +198,8 @@ def list_interviews(include_sample: bool = False, status: str = "", district: st
             stmt = stmt.where(Interview.status == status)
         if district:
             stmt = stmt.where(Interview.district == district)
+        if topic:
+            stmt = stmt.where(Interview.topic_id == topic)
         if q.strip():
             stmt = stmt.where(or_(*(x.icontains(q.strip(), autoescape=True) for x in (Interview.shop_name, User.name, User.email))))
         total = s.scalar(select(func.count()).select_from(stmt.subquery()))
@@ -288,10 +304,12 @@ def live_token(iid: str, me: Me = Depends(require)):
         msgs = list(s.scalars(select(Message).where(Message.interview_id == iid).order_by(Message.seq)))
         question, first, lang = next(m.text for m in reversed(msgs) if m.role == "ai"), iv.status == "consent", iv.language_mode
         voice = iv.voice
+        t = eng.topic_of(s, iv)
+        topic = None if t.builtin else tp.pick(t.title_bn, t.title_en, "en")
     if not me.is_admin and not _token_allowed(me.user_id):
         raise HTTPException(429, "too_many_attempts")
     try:
-        return {"token": live.create_token(question, first, lang, voice), "model": live.model()}
+        return {"token": live.create_token(question, first, lang, voice, topic), "model": live.model()}
     except Exception as e:
         log.warning("live token failed: %s", type(e).__name__)
         raise HTTPException(503, "live_unavailable")
@@ -337,7 +355,7 @@ def analytics(include_sample: bool = False):
     f = {"smp": 1 if include_sample else 0}
     w = "is_sample <= :smp"
     with Session() as s:
-        stmt = select(Interview).where(Interview.excluded.is_(False))
+        stmt = select(Interview).where(Interview.excluded.is_(False), Interview.topic_id == tp.SHOP)
         ivs = s.scalars(stmt if include_sample else stmt.where(Interview.is_sample.is_(False))).all()
         ids = {i.id for i in ivs}
         pending = [x for x in s.scalars(select(ReviewItem).where(ReviewItem.decision.is_(None))) if x.interview_id in ids]
@@ -369,6 +387,55 @@ def analytics(include_sample: bool = False):
                            "group by location_key order by shops desc, key", **f),
             "prices": sorted(prices, key=lambda x: -x["n_selling"]), "geo": geo,
             "labels": LABELS}
+
+
+@admin.get(P + "/topics/{tid}/report")
+def topic_report(tid: str, include_sample: bool = False):
+    """A written topic, question by question, from the checked data only. Counts are of people, not of mentions."""
+    with Session() as s:
+        t = s.get(tp.Topic, tid)
+        if not t or t.builtin:
+            raise HTTPException(404, "not_found")
+        stmt = select(Interview).where(Interview.excluded.is_(False), Interview.topic_id == tid)
+        ivs = s.scalars(stmt if include_sample else stmt.where(Interview.is_sample.is_(False))).all()
+        ids = {i.id for i in ivs if i.status == "completed"}
+        pending = s.scalar(select(func.count()).select_from(ReviewItem).where(ReviewItem.decision.is_(None),
+                                                                                ReviewItem.interview_id.in_(ids))) if ids else 0
+        statuses: dict[str, dict[str, int]] = {}
+        for st in s.scalars(select(SlotState).where(SlotState.interview_id.in_(ids))) if ids else []:
+            statuses.setdefault(st.slot, {}).setdefault(st.status, 0)
+            statuses[st.slot][st.status] += 1
+        questions, lang = t.questions, tp.languages(t)
+    rows = pd.DataFrame(q("select * from fact_topic_answer where topic_id=:t and is_sample <= :smp", t=tid, smp=int(include_sample)),
+                        columns=etl.COLS["fact_topic_answer"])
+    rows = rows[rows.interview_id.isin(ids)]
+    out = []
+    for qn in questions:
+        g = rows[rows.question_key == qn["key"]]
+        item = {"key": qn["key"], "kind": qn["kind"], "bn": qn["bn"], "en": qn["en"], "people": int(g.interview_id.nunique()),
+                "statuses": statuses.get(qn["key"], {})}
+        if qn["kind"] in ("choice", "multi", "yesno"):
+            keys = [o["key"] for o in qn["options"]] if qn["kind"] != "yesno" else ["yes", "no"]
+            n_ = g.groupby("option_key").interview_id.nunique().to_dict()
+            item["options"] = [{"key": k, **({"bn": o["bn"], "en": o["en"]} if (o := next((x for x in qn["options"] if x["key"] == k), None)) else {}),
+                                "people": int(n_.get(k, 0))} for k in keys]
+        elif qn["kind"] in ("amount", "taka"):
+            mid = (g.value_min + g.value_max) / 2
+            item["stats"] = None if g.empty else {"median": float(mid.median()), "min": float(g.value_min.min()), "max": float(g.value_max.max()),
+                                                  "mean": float(mid.mean()), "estimated": int(g.is_estimated.sum())}
+        else:
+            item["texts"] = [{"interview_id": r.interview_id, "text": r.value_text} for r in g.sort_values("date_key", ascending=False).head(100).itertuples()]
+        out.append(item)
+    districts = pd.Series([i.district for i in ivs if i.id in ids]).value_counts().to_dict()
+    by_day = pd.Series([i.started_at[:10] for i in ivs if i.id in ids]).value_counts().sort_index().to_dict()
+    return {"topic": {"id": tid, "title_bn": t.title_bn, "title_en": t.title_en, "intro_bn": t.intro_bn, "intro_en": t.intro_en,
+                      "subject_bn": t.subject_bn, "subject_en": t.subject_en, "languages": lang},
+            "overview": {"interviews": len(ivs), "completed": len(ids), "open": sum(i.status in ("consent", "asking") for i in ivs),
+                         "declined": sum(i.status == "declined" for i in ivs), "review": pending,
+                         "voice": sum(i.mode == "voice" for i in ivs if i.id in ids)},
+            "districts": [{"key": k, "people": int(v)} for k, v in districts.items()],
+            "days": [{"day": k, "people": int(v)} for k, v in by_day.items()],
+            "questions": out, "labels": LABELS}
 
 
 @admin.get(P + "/etl/runs")
@@ -426,11 +493,11 @@ def _csv(rows: list[dict], name: str) -> Response:
                     headers={"content-disposition": f"attachment; filename={name}"})
 
 
-def _plain(v: dict | None) -> str:
+def _plain(v: dict | None, opts: dict | None = None) -> str:
     """One answer as text for a spreadsheet cell."""
     if not v:
         return ""
-    lab = lambda k: LABELS[k]["bn"] if k in LABELS else k
+    lab = lambda k: opts[k]["bn"] if opts and k in opts else LABELS[k]["bn"] if k in LABELS else k  # noqa: E731
     if v.get("minimum") is not None:
         lo, hi = v["minimum"], v["maximum"]
         return (f"{lo:g}" if lo == hi else f"{lo:g} - {hi:g}") + (f" / {v['unit']}" if v.get("unit") else "")
@@ -444,20 +511,25 @@ def _plain(v: dict | None) -> str:
 
 
 @admin.get(P + "/reports/interviews.csv")
-def interviews_csv(include_sample: bool = False):
+def interviews_csv(include_sample: bool = False, topic: str = tp.SHOP):
     with Session() as s:
-        stmt = select(Interview).where(Interview.excluded.is_(False), Interview.status == "completed").order_by(Interview.started_at)
+        t = s.get(tp.Topic, topic)
+        if not t:
+            raise HTTPException(404, "not_found")
+        stmt = select(Interview).where(Interview.excluded.is_(False), Interview.status == "completed",
+                                       Interview.topic_id == topic).order_by(Interview.started_at)
         if not include_sample:
             stmt = stmt.where(Interview.is_sample.is_(False))
         rows = []
         for iv in s.scalars(stmt.limit(2000)):
-            row = {"id": iv.id, "date": iv.started_at[:10], "shop": iv.shop_name, "district": LABELS[iv.district]["bn"],
-                   "mode": iv.mode, "is_sample": int(iv.is_sample)}
+            row = {"id": iv.id, "date": iv.started_at[:10], (t.subject_bn or "shop") if not t.builtin else "shop": iv.shop_name,
+                   "district": LABELS[iv.district]["bn"], "mode": iv.mode, "is_sample": int(iv.is_sample)}
             for a in eng.summary(s, iv):
                 ok = a["status"] == "answered"
-                row[a["slot"]] = _plain(a["value"]) if ok else f"[{a['status']}]"
+                col = a["slot"] if t.builtin else a["question"]
+                row[col] = _plain(a["value"], a.get("options")) if ok else f"[{a['status']}]"
             rows.append(row)
-    return _csv(rows, "shopinsight-interviews.csv")
+    return _csv(rows, "shopinsight-interviews.csv" if t.builtin else f"topic-{t.id[:8]}-interviews.csv")
 
 
 @admin.post(P + "/interviews/{iid}/exclude")
@@ -487,11 +559,33 @@ def delete_interview(iid: str, me: Me = Depends(require)):
 
 @admin.get(P + "/users")
 def users():
+    """Every account with what the researcher needs to see. Never a password or its hash."""
     with Session() as s:
-        n = dict(s.execute(select(Interview.user_id, func.count()).group_by(Interview.user_id)).all())
+        counts: dict[str, dict] = {}
+        for uid_, status, t_id, n_ in s.execute(select(Interview.user_id, Interview.status, Interview.topic_id, func.count())
+                                                 .group_by(Interview.user_id, Interview.status, Interview.topic_id)).all():
+            c_ = counts.setdefault(uid_, {"interviews": 0, "completed": 0, "topics": {}})
+            c_["interviews"] += n_
+            c_["completed"] += n_ if status == "completed" else 0
+            c_["topics"][t_id or tp.SHOP] = c_["topics"].get(t_id or tp.SHOP, 0) + n_
+        last = dict(s.execute(select(Interview.user_id, func.max(Interview.started_at)).group_by(Interview.user_id)).all())
         pics = dict(s.execute(select(profiles.UserPhoto.user_id, profiles.UserPhoto.version)).all())
-        return [{"id": u.id, "name": u.name, "email": u.email, "photo": pics.get(u.id), "created_at": u.created_at, "last_login_at": u.last_login_at,
-                 "interviews": n.get(u.id, 0)} for u in s.scalars(select(User).order_by(User.created_at.desc()).limit(500))]
+        stamp = datetime.now(timezone.utc).isoformat()
+        devices = dict(s.execute(select(auth.AuthSession.user_id, func.count()).where(auth.AuthSession.expires_at > stamp)
+                                 .group_by(auth.AuthSession.user_id)).all())
+        assigned: dict[str, list[str]] = {}
+        for ut in s.scalars(select(tp.UserTopic)):
+            assigned.setdefault(ut.user_id, []).append(ut.topic_id)
+        defaults = list(s.scalars(select(tp.Topic.id).where(tp.Topic.is_default.is_(True), tp.Topic.archived.is_(False))))
+        admins = auth.admin_emails()
+        out = []
+        for u in s.scalars(select(User).order_by(User.created_at.desc()).limit(500)):
+            c_ = counts.get(u.id, {"interviews": 0, "completed": 0, "topics": {}})
+            out.append({"id": u.id, "name": u.name, "email": u.email, "photo": pics.get(u.id), "created_at": u.created_at,
+                        "last_login_at": u.last_login_at, "last_interview_at": last.get(u.id), "has_password": bool(u.password_hash),
+                        "is_admin": u.email.lower() in admins, "devices": devices.get(u.id, 0), **c_,
+                        "topic_ids": assigned.get(u.id, []), "uses_default": u.id not in assigned, "default_ids": defaults})
+        return out
 
 
 app.include_router(api)

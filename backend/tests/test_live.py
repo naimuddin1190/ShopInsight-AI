@@ -7,7 +7,7 @@ def test_live_needs_key_and_both_consents(client, monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     assert client.post(f"{P}/interviews/{iid}/live-token").status_code == 503
     monkeypatch.setenv("GEMINI_API_KEY", "test")
-    monkeypatch.setattr(live, "create_token", lambda q, first, lang, voice: "tok" if first else "later")
+    monkeypatch.setattr(live, "create_token", lambda q, first, lang, voice, topic=None: "tok" if first else "later")
     assert client.post(f"{P}/interviews/{iid}/live-token").json()["token"] == "tok"
     for kw in ({"allow_ai": True}, {"allow_voice": True}):
         other = start(client, **kw)

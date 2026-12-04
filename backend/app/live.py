@@ -70,7 +70,7 @@ def voice_name(voice: str | None) -> str:
     return os.getenv("GEMINI_LIVE_VOICE", "Sulafat")
 
 
-def instruction(question: str, first: bool, lang: str) -> str:
+def instruction(question: str, first: bool, lang: str, topic: str | None = None) -> str:
     start = (f'say this consent request word for word: "{question}"' if first
              else f'it is continuing. Briefly say you are continuing and ask: "{question}"')
     bangla = "natural Bangladeshi Bangla (bn-BD, not Kolkata style)"
@@ -78,10 +78,16 @@ def instruction(question: str, first: bool, lang: str) -> str:
              "The shopkeeper may switch between the two at any time" if lang == "auto"
              else "only simple English, even if they answer in Bangla" if lang == "en"
              else f"only {bangla}, even if they answer in English")
-    return RULES.format(lang=speak, start=start)
+    rules = RULES
+    if topic:  # a researcher's own topic: the same rules, said about any person
+        topic = topic.replace("{", "(").replace("}", ")")
+        rules = (rules.replace("a market research interview with a shopkeeper in Bangladesh", f"a research interview in Bangladesh about {topic}")
+                 .replace("(you may echo their product, shop type or worry, but no numbers)", "(you may echo a word they used, but no numbers)")
+                 .replace("shopkeeper", "person"))
+    return rules.format(lang=speak, start=start)
 
 
-def create_token(question: str, first: bool, lang: str, voice: str | None = "female") -> str:
+def create_token(question: str, first: bool, lang: str, voice: str | None = "female", topic: str | None = None) -> str:
     """One short-lived token locked to this conversation, so the API key never reaches the browser."""
     from google import genai
 
@@ -93,7 +99,7 @@ def create_token(question: str, first: bool, lang: str, voice: str | None = "fem
         "new_session_expire_time": now + timedelta(minutes=1),
         "live_connect_constraints": {"model": model(), "config": {
             "response_modalities": ["AUDIO"],
-            "system_instruction": instruction(question, first, lang),
+            "system_instruction": instruction(question, first, lang, topic),
             "tools": [{"function_declarations": [TOOL]}],
             "input_audio_transcription": {},
             "output_audio_transcription": {},

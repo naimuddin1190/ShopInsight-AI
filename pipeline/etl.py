@@ -13,10 +13,11 @@ import pandas as pd
 from sqlalchemy import Float, Integer, Text, delete, inspect, select
 
 from backend.app import catalog as c
+from backend.app import topics as tp
 from backend.app.db import EtlRun, Extraction, Interview, ReviewItem, Session, SlotState, engine, init_db, now
 
 TABLES = ["stg_extractions", "dim_date", "dim_shop", "dim_product", "dim_location", "dim_shop_category",
-          "fact_interview", "fact_product_price", "fact_market_response"]
+          "fact_interview", "fact_product_price", "fact_market_response", "dim_topic", "fact_topic_answer"]
 COLS = {
     "stg_extractions": ["id", "interview_id", "slot", "kind", "value", "quote", "status", "warnings"],
     "dim_date": ["date_key", "day", "month", "year"],
@@ -30,6 +31,10 @@ COLS = {
                            "unit", "price_type", "price_min", "price_max", "price_mid", "is_estimated", "is_sample"],
     "fact_market_response": ["interview_id", "date_key", "shop_key", "location_key", "category_key", "topic",
                              "option_key", "response_count", "is_sample"],
+    # Every researcher-written topic: one row per answer, or per chosen option.
+    "dim_topic": ["topic_id", "title_bn", "title_en", "builtin"],
+    "fact_topic_answer": ["interview_id", "topic_id", "date_key", "location_key", "question_key", "kind", "option_key",
+                          "value_min", "value_max", "value_text", "is_estimated", "is_sample"],
 }
 TOPICS = {"top_products": "popular", "rising_products": "rising", "scarce_products": "scarce",
           "payment_methods": "payment", "challenges": "challenge"}
@@ -39,8 +44,9 @@ def shop_key(iv: Interview) -> str:
     return f"{iv.district}:{iv.shop_name.strip().lower()}"
 
 
-NUMERIC = {"customers_min", "customers_max", "sales_min", "sales_max", "years", "price_min", "price_max", "price_mid"}
-INTEGER = {"day", "month", "year", "is_sample", "is_estimated", "answered_slots", "total_slots", "response_count"}
+NUMERIC = {"customers_min", "customers_max", "sales_min", "sales_max", "years", "price_min", "price_max", "price_mid",
+           "value_min", "value_max"}
+INTEGER = {"day", "month", "year", "is_sample", "is_estimated", "answered_slots", "total_slots", "response_count", "builtin"}
 _lock = threading.Lock()
 
 
@@ -79,6 +85,9 @@ def _run() -> list[dict]:
         ivs = {i.id: i for i in s.scalars(select(Interview).where(Interview.status == "completed", Interview.excluded.is_(False)))}
         raw = [e for e in s.scalars(select(Extraction).order_by(Extraction.created_at)) if e.interview_id in ivs]
         slot_rows = list(s.scalars(select(SlotState)))
+        topics = {t.id: t for t in s.scalars(select(tp.Topic))}
+        shop = lambda i: (i.topic_id or tp.SHOP) == tp.SHOP  # noqa: E731
+        written = {(t.id, q["key"]): q["kind"] for t in topics.values() for q in t.questions}
         step("extract", len(raw), len(raw))
 
         # 2 clean: newest value per interview and slot
@@ -111,7 +120,7 @@ def _run() -> list[dict]:
         seen: dict[tuple, str] = {}
         dup_ids: set[str] = set()
         for i in sorted(ivs.values(), key=lambda x: x.started_at):
-            k = (shop_key(i), i.started_at[:10])
+            k = (i.topic_id or tp.SHOP, shop_key(i), i.started_at[:10])
             if k in seen:
                 dup_ids.add(i.id)
                 reviews.append((i.id, i.id, "duplicate_interview", i.shop_name))
@@ -137,7 +146,8 @@ def _run() -> list[dict]:
         kinds = {k: kd for k, kd, _, _ in c.BASE_SLOTS + c.END_SLOTS}
         out: dict[str, list[dict]] = {t: [] for t in TABLES}
         for e in ext:
-            kind = kinds.get(e.slot) or ("text" if e.slot.endswith(".variety") else "price")
+            t_id = ivs[e.interview_id].topic_id or tp.SHOP
+            kind = (kinds.get(e.slot) or ("text" if e.slot.endswith(".variety") else "price")) if t_id == tp.SHOP                 else written.get((t_id, e.slot), "text")
             out["stg_extractions"].append({"id": e.id, "interview_id": e.interview_id, "slot": e.slot, "kind": kind,
                                            "value": json.dumps(e.value, ensure_ascii=False), "quote": e.quote,
                                            "status": "review" if e.id in blocked else "accepted",
@@ -149,6 +159,8 @@ def _run() -> list[dict]:
         by_iv: dict[str, dict[str, Extraction]] = {}
         for e in good:
             by_iv.setdefault(e.interview_id, {})[e.slot] = e
+        out["dim_topic"] = [{"topic_id": t.id, "title_bn": t.title_bn, "title_en": t.title_en, "builtin": int(t.builtin)}
+                            for t in topics.values()]
         dates, shops = {}, {}
         for i in ivs.values():
             if i.id in blocked:
@@ -156,6 +168,26 @@ def _run() -> list[dict]:
             vals = by_iv.get(i.id, {})
             d = i.started_at[:10]
             dates[d] = {"date_key": d, "day": int(d[8:]), "month": int(d[5:7]), "year": int(d[:4])}
+            if not shop(i):
+                row = {"interview_id": i.id, "topic_id": i.topic_id, "date_key": d, "location_key": i.district,
+                       "is_sample": int(i.is_sample), "option_key": None, "value_min": None, "value_max": None,
+                       "value_text": None, "is_estimated": 0}
+                for slot, e in vals.items():
+                    kind, v = written.get((i.topic_id, slot)), e.value
+                    if kind is None:
+                        continue
+                    base = {**row, "question_key": slot, "kind": kind}
+                    if kind in ("choice", "multi"):
+                        for o in dict.fromkeys(v.get("items") or [v.get("item")]):
+                            out["fact_topic_answer"].append({**base, "option_key": o})
+                    elif kind == "yesno":
+                        out["fact_topic_answer"].append({**base, "option_key": "yes" if v.get("answer") else "no"})
+                    elif kind in ("amount", "taka"):
+                        out["fact_topic_answer"].append({**base, "value_min": v["minimum"], "value_max": v["maximum"],
+                                                         "is_estimated": int(bool(v.get("is_estimated")))})
+                    else:
+                        out["fact_topic_answer"].append({**base, "value_text": v.get("text")})
+                continue
             shops[shop_key(i)] = {"shop_key": shop_key(i), "shop_name": i.shop_name, "is_sample": int(i.is_sample)}
             base = {"interview_id": i.id, "date_key": d, "shop_key": shop_key(i), "location_key": i.district,
                     "category_key": vals["shop_type"].value["item"] if "shop_type" in vals else "unknown",
@@ -218,7 +250,7 @@ def clear_sample() -> None:
 
 def ensure_tables() -> None:
     init_db()
-    if not inspect(engine).has_table("fact_market_response"):
+    if not inspect(engine).has_table("fact_topic_answer"):
         run()
 
 

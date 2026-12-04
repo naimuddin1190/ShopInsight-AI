@@ -84,14 +84,15 @@ END_SLOTS = [
 MAX_PRODUCTS = 3
 
 
-def match(catalog: dict, text: str) -> list[str]:
-    """Whole-word alias match. Bangla case endings (চালের, চিনিও) are allowed."""
+def match(catalog: dict, text: str, loose: bool = False) -> list[str]:
+    """Whole-word alias match. Bangla case endings (চালের, চিনিও) are allowed; loose also allows বাসায়, লাইব্রেরিতে."""
     t = nfc(text).lower()
     found = []
     for key, (_, _, aliases) in catalog.items():
         for a in aliases:
             a = nfc(a).lower()
-            suffix = "(?:ের|র|ে|টা|ও|ই)?" if re.search(r"[ঀ-৿]", a) else ""
+            ends = "ের|র|ে|টা|ও|ই" + ("|তে|য়|য়|েতে|কে|দের|গুলো|টাই|েও|েই" if loose else "")
+            suffix = f"(?:{ends})?" if re.search(r"[ঀ-৿]", a) else ("(?:s|es)?" if loose else "")
             m = re.search(rf"(?<![a-zঀ-৿]){re.escape(a)}{suffix}(?![a-zঀ-৿])", t)
             if m:
                 found.append((m.start(), key))

@@ -1,0 +1,131 @@
+"""Researcher-written topics: making them, assigning them, interviewing on them and reporting them."""
+
+import os
+import uuid
+
+from fastapi.testclient import TestClient
+
+from backend.app import db, topics
+from backend.app.main import app
+from pipeline import etl
+
+from .test_users import P, person, start  # noqa: F401  (fixture)
+
+STUDY = {
+    "title_bn": "শিক্ষার্থীদের পড়াশোনা", "title_en": "Student study habits",
+    "intro_bn": "আমরা শিক্ষার্থীদের পড়াশোনার অভ্যাস নিয়ে গবেষণা করছি", "intro_en": "We are doing research on how students study",
+    "subject_bn": "শিক্ষার্থীর কোড", "subject_en": "Student code",
+    "questions": [
+        {"kind": "amount", "bn": "দিনে কত ঘণ্টা পড়েন?", "en": "How many hours do you study a day?"},
+        {"kind": "choice", "bn": "কোথায় বেশি পড়েন?", "en": "Where do you study most?",
+         "options": [{"bn": "বাসায়", "en": "home"}, {"bn": "লাইব্রেরি", "en": "library"}, {"bn": "কোচিং", "en": "coaching"}]},
+        {"kind": "multi", "bn": "কী দিয়ে পড়েন?", "en": "What do you study with?",
+         "options": [{"bn": "বই", "en": "books"}, {"bn": "মোবাইল", "en": "mobile"}, {"bn": "ল্যাপটপ", "en": "laptop"}]},
+        {"kind": "yesno", "bn": "আপনার কি প্রাইভেট টিউটর আছে?", "en": "Do you have a private tutor?"},
+        {"kind": "taka", "bn": "মাসে পড়াশোনায় কত টাকা খরচ হয়?", "en": "How much do you spend on study a month?"},
+        {"kind": "text", "bn": "পড়াশোনায় সবচেয়ে বড় সমস্যা কী?", "en": "What is your biggest study problem?"},
+    ],
+}
+
+
+def admin_client():
+    c = TestClient(app).__enter__()
+    assert c.post(P + "/auth/login", json={"password": os.environ["ADMIN_PASSWORD"]}).status_code == 200
+    return c
+
+
+def answer(c, iid, text):
+    r = c.post(f"{P}/interviews/{iid}/turns", json={"client_turn_id": uuid.uuid4().hex, "text": text})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_topic_life(person, monkeypatch):
+    a = admin_client()
+    t = a.post(P + "/topics", json=STUDY).json()
+    keys = [q["key"] for q in t["items"]]
+    assert keys == ["q1", "q2", "q3", "q4", "q5", "q6"] and t["languages"] == ["bn", "en"]
+    assert len({o["key"] for q in t["items"] for o in q["options"]}) == 6
+
+    # a person without an assignment gets the default topics only
+    u = person()
+    email = u.get(P + "/auth/me").json()["email"]
+    me = {"user_id": next(x["id"] for x in a.get(P + "/users").json() if x["email"] == email)}
+    assert [x["id"] for x in u.get(P + "/my/topics").json()] == [topics.SHOP]
+    assert start(u, topic_id=t["id"]).status_code == 403
+    assert a.post(f"{P}/users/{me['user_id']}/topics", json={"topic_ids": [t["id"]]}).status_code == 200
+    assert [x["id"] for x in u.get(P + "/my/topics").json()] == [t["id"]]
+    assert start(u).status_code == 403  # the shop survey is no longer theirs
+
+    iv = start(u, topic_id=t["id"], shop_name="S-17").json()
+    assert iv["topic"]["id"] == t["id"] and "পড়াশোনার অভ্যাস" in iv["messages"][0]["text"]
+    iid = iv["id"]
+    v = answer(u, iid, "জি")
+    assert v["messages"][-1]["text"].endswith(STUDY["questions"][0]["bn"])
+    for text in ("প্রায় ৪ ঘণ্টা", "লাইব্রেরিতে", "বই আর মোবাইল", "না", "২০০০ টাকা", "সময় কম পাই"):
+        v = answer(u, iid, text)
+    assert v["status"] == "completed", [m["text"] for m in v["messages"]]
+    d = u.get(f"{P}/interviews/{iid}").json()
+    got = {x["slot"]: x["value"] for x in d["answers"]}
+    assert got["q1"]["minimum"] == 4 and got["q2"] == {"item": t["items"][1]["options"][1]["key"]}
+    assert got["q3"]["items"] == [o["key"] for o in t["items"][2]["options"][:2]]
+    assert got["q4"] == {"answer": False} and got["q5"]["currency"] == "BDT" and got["q6"]["text"] == "সময় কম পাই"
+    assert all(x["section"] == "topic" for x in d["answers"])
+
+    r = a.get(f"{P}/topics/{t['id']}/report").json()
+    assert r["overview"]["completed"] == 1
+    by = {x["key"]: x for x in r["questions"]}
+    assert [o["people"] for o in by["q2"]["options"]] == [0, 1, 0]
+    assert by["q1"]["stats"]["median"] == 4 and by["q4"]["options"][1]["people"] == 1
+    assert by["q6"]["texts"][0]["text"] == "সময় কম পাই"
+    # the shop survey's figures never include another topic
+    assert iid not in {i["id"] for i in a.get(f"{P}/interviews?topic=shop&limit=100").json()["items"]}
+    assert all(i["topic_id"] == t["id"] for i in a.get(f"{P}/interviews?topic={t['id']}").json()["items"])
+    csv = a.get(f"{P}/reports/interviews.csv?topic={t['id']}").text
+    assert "দিনে কত ঘণ্টা পড়েন?" in csv and "S-17" in csv
+
+    # once answered, a question cannot vanish or change kind, but its wording can change
+    body = {**STUDY, "questions": [{**q, "key": k, "options": [{**o, "key": ko["key"]} for o, ko in zip(q.get("options", []), item["options"])]}
+                                   for q, k, item in zip(STUDY["questions"], keys, t["items"])]}
+    body["questions"][0]["bn"] = "সাধারণত দিনে কত ঘণ্টা পড়েন?"
+    assert a.post(f"{P}/topics/{t['id']}", json=body).status_code == 200
+    assert a.post(f"{P}/topics/{t['id']}", json={**body, "questions": body["questions"][1:]}).status_code == 409
+    changed = [dict(q) for q in body["questions"]]
+    changed[5]["kind"] = "yesno"
+    assert a.post(f"{P}/topics/{t['id']}", json={**body, "questions": changed}).status_code == 409
+    assert a.post(f"{P}/topics/{t['id']}/delete").status_code == 409
+
+    users = {x["id"]: x for x in a.get(P + "/users").json()}
+    mine = users[me["user_id"]]
+    assert mine["topic_ids"] == [t["id"]] and mine["completed"] == 1 and mine["topics"] == {t["id"]: 1}
+    assert "password_hash" not in mine and mine["has_password"] is False
+    a.__exit__(None, None, None)
+
+
+def test_topic_checks():
+    a = admin_client()
+    bad = {**STUDY, "questions": [{"kind": "choice", "bn": "এক?", "en": "", "options": [{"bn": "হ্যাঁ", "en": ""}]}]}
+    assert a.post(P + "/topics", json=bad).status_code == 422
+    assert a.post(P + "/topics", json={**STUDY, "title_bn": "", "title_en": ""}).status_code == 422
+    only_bn = {**STUDY, "questions": [{"kind": "text", "bn": "কেমন আছেন?", "en": ""}]}
+    t = a.post(P + "/topics", json=only_bn).json()
+    assert t["languages"] == ["bn"]
+    r = a.post(P + "/interviews", json={"topic_id": t["id"], "shop_name": "x", "district": "dhaka", "is_adult": True, "language_mode": "en"})
+    assert r.status_code == 422
+    assert a.post(f"{P}/topics/{topics.SHOP}", json=STUDY).status_code == 409
+    assert a.post(f"{P}/topics/{t['id']}/delete").status_code == 200  # nobody answered it
+    a.__exit__(None, None, None)
+
+
+def test_people_cannot_manage_topics(person):
+    u = person()
+    assert u.post(P + "/topics", json=STUDY).status_code == 403
+    assert u.get(P + "/topics").status_code == 403
+    assert u.get(P + "/users").status_code == 403
+
+
+def test_old_interviews_belong_to_the_shop_survey():
+    db.init_db()
+    with db.Session() as s:
+        assert s.get(topics.Topic, topics.SHOP).builtin
+    assert etl.run()["status"] == "success"

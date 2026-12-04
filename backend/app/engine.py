@@ -5,12 +5,15 @@ from __future__ import annotations
 from sqlalchemy import func, select
 
 from . import catalog as c
+from . import topics as tp
 from .db import Consent, Extraction, Interview, Message, ReviewItem, SlotState, now
-from .extraction import extract, rule_value, yesno
+from .extraction import SHOP_ABOUT, extract, rule_value, yesno
 from .live import off_script
 from .normalize import clear_language, detect_language
 
 T = {
+    "greet_topic": ("আসসালামু আলাইকুম। {intro} কয়েকটা প্রশ্ন করব, চাইলে যেকোনো প্রশ্ন বাদ দিতে পারবেন। আপনি কি অংশ নিতে রাজি?",
+                    "Hello. {intro} I will ask a few questions and you may skip any of them. Do you agree to take part?"),
     "greet": ("আসসালামু আলাইকুম। আমরা বাংলাদেশের দোকানের পণ্য, দাম আর বাজার নিয়ে একটি গবেষণা করছি। কয়েকটা প্রশ্ন করব, চাইলে যেকোনো প্রশ্ন বাদ দিতে পারবেন। আপনি কি অংশ নিতে রাজি?",
               "Hello. We are doing research on products, prices and markets in Bangladesh. I will ask a few questions and you may skip any of them. Do you agree to take part?"),
     "consent_again": ("দুঃখিত, বুঝতে পারিনি। আপনি কি অংশ নিতে রাজি? জি অথবা না বলুন।",
@@ -45,25 +48,53 @@ def states(s, iv) -> dict[str, SlotState]:
     return {x.slot: x for x in s.scalars(select(SlotState).where(SlotState.interview_id == iv.id))}
 
 
-def all_slots(st: dict[str, SlotState]):
-    return c.slots_for({k: v.value for k, v in st.items()})
+def topic_of(s, iv: Interview) -> tp.Topic:
+    t = s.get(tp.Topic, iv.topic_id or tp.SHOP)
+    if t is None:
+        tp.ensure_builtin(s)
+        t = s.get(tp.Topic, tp.SHOP)
+    return t
+
+
+def is_shop(iv: Interview) -> bool:
+    return (iv.topic_id or tp.SHOP) == tp.SHOP
+
+
+def about(s, iv: Interview) -> str:
+    if is_shop(iv):
+        return SHOP_ABOUT
+    t = topic_of(s, iv)
+    return f"a research interview in Bangladesh about: {tp.pick(t.title_bn, t.title_en, 'en')}"
+
+
+def all_slots(s, iv: Interview, st: dict[str, SlotState]):
+    if is_shop(iv):
+        return c.slots_for({k: v.value for k, v in st.items()})
+    return tp.slots(topic_of(s, iv))
 
 
 def progress(s, iv) -> dict:
     st = states(s, iv)
-    slots = all_slots(st)
+    slots = all_slots(s, iv, st)
     return {"resolved": sum(1 for k, *_ in slots if k in st and st[k].status in RESOLVED), "total": len(slots)}
 
 
-def start(s, shop_name: str, district: str, language_mode: str, allow_ai: bool, allow_voice: bool, is_sample=False, **kw) -> Interview:
-    iv = Interview(shop_name=shop_name, district=district, language_mode=language_mode, allow_ai=allow_ai,
+def start(s, shop_name: str, district: str, language_mode: str, allow_ai: bool, allow_voice: bool, is_sample=False,
+          topic_id: str = tp.SHOP, **kw) -> Interview:
+    iv = Interview(shop_name=shop_name, district=district, language_mode=language_mode, allow_ai=allow_ai, topic_id=topic_id,
                    reply_language="en" if language_mode == "en" else "bn", is_sample=is_sample, **kw)
     s.add(iv)
     s.flush()
     s.add(Consent(interview_id=iv.id, kind="ai_processing", granted=allow_ai))
     s.add(Consent(interview_id=iv.id, kind="cloud_stt", granted=allow_voice))
     both = " You may answer in Bangla or English." if language_mode == "auto" and not is_sample else ""
-    add_message(s, iv, "ai", tr("greet", iv.reply_language) + both, slot="consent")
+    if is_shop(iv):
+        greet = tr("greet", iv.reply_language)
+    else:
+        t = topic_of(s, iv)
+        intro = tp.pick(t.intro_bn, t.intro_en, iv.reply_language).strip()
+        greet = tr("greet_topic", iv.reply_language).format(intro=intro if intro[-1:] in ".।?!" else intro + ("." if iv.reply_language == "en" else "।"))
+    add_message(s, iv, "ai", greet + both, slot="consent")
     iv.current_slot = "consent"
     return iv
 
@@ -71,7 +102,7 @@ def start(s, shop_name: str, district: str, language_mode: str, allow_ai: bool, 
 def ask_next(s, iv: Interview) -> None:
     st = states(s, iv)
     ack = ACKS[progress(s, iv)["resolved"] % len(ACKS)][iv.reply_language == "en"]
-    for slot in all_slots(st):
+    for slot in all_slots(s, iv, st):
         if slot[0] not in st or st[slot[0]].status not in RESOLVED:
             iv.current_slot = slot[0]
             add_message(s, iv, "ai", f"{ack} {qtext(slot, iv.reply_language)}", slot=slot[0])
@@ -114,7 +145,7 @@ def process(s, iv: Interview, msg: Message, answer_status: str) -> bool:
         return False
 
     st = states(s, iv)
-    slots = {x[0]: x for x in all_slots(st)}
+    slots = {x[0]: x for x in all_slots(s, iv, st)}
     slot = slots[iv.current_slot]
     if answer_status in SPECIAL:
         set_state(s, iv, slot[0], answer_status)
@@ -122,7 +153,7 @@ def process(s, iv: Interview, msg: Message, answer_status: str) -> bool:
         return False
 
     open_slots = [x for k, x in slots.items() if k not in st or st[k].status not in RESOLVED]
-    res, degraded = extract(slot, open_slots, msg.text, iv.reply_language, iv.allow_ai, live=msg.input_mode == "live")
+    res, degraded = extract(slot, open_slots, msg.text, iv.reply_language, iv.allow_ai, live=msg.input_mode == "live", about=about(s, iv))
     got = False
     asked = s.scalar(select(Message).where(Message.interview_id == iv.id, Message.role == "ai", Message.seq < msg.seq)
                      .order_by(Message.seq.desc()).limit(1))
@@ -139,7 +170,7 @@ def process(s, iv: Interview, msg: Message, answer_status: str) -> bool:
         ask_next(s, iv)
         return degraded
 
-    if slot[1] == "products" and yesno(msg.text) is False:  # "no product is scarce"
+    if slot[1] in ("products", "multi") and yesno(msg.text) is False:  # "no product is scarce"
         set_state(s, iv, slot[0], "not_applicable")
         ask_next(s, iv)
         return degraded
@@ -176,7 +207,8 @@ def summary(s, iv: Interview) -> list[dict]:
     for r in s.scalars(select(ReviewItem).where(ReviewItem.interview_id == iv.id)):
         flags.setdefault(r.ref, []).append(r)
     out = []
-    for slot in all_slots(st):
+    shop = is_shop(iv)
+    for slot in all_slots(s, iv, st):
         key, row, e = slot[0], st.get(slot[0]), latest.get(slot[0])
         status = row.status if row else "pending"
         if e is None and status in ("needs_review", "answered"):
@@ -190,7 +222,9 @@ def summary(s, iv: Interview) -> list[dict]:
             elif mine:
                 status = "answered"
         product = key.split(".")[0] if "." in key else None
-        out.append({"slot": key, "section": product or SECTIONS[key], "question": qtext(slot, iv.reply_language),
+        out.append({"slot": key, "section": (product or SECTIONS[key]) if shop else "topic", "kind": slot[1],
+                    "options": {k: {"bn": o[0], "en": o[1]} for k, o in (slot[4] if len(slot) > 4 else {}).items()},
+                    "question": qtext(slot, iv.reply_language),
                     "status": status, "value": e.value if e else None, "quote": e.quote if e else None,
                     "warnings": (e.warnings or []) if e else [],
                     "reviews": [{"id": r.id, "rule": r.rule, "detail": r.detail, "decision": r.decision} for r in mine]})
@@ -204,10 +238,10 @@ MAX_CORRECTIONS = 30
 def correct(s, iv: Interview, slot_key: str, text: str, by_admin: bool) -> bool:
     """A new answer to an old question. The earlier words and value stay; the newest value counts."""
     st = states(s, iv)
-    slot = next((x for x in all_slots(st) if x[0] == slot_key), None)
-    if slot is None or slot_key not in st or slot_key in FIXED_AFTER:
+    slot = next((x for x in all_slots(s, iv, st) if x[0] == slot_key), None)
+    if slot is None or slot_key not in st or (is_shop(iv) and slot_key in FIXED_AFTER):
         return False
-    res, _ = extract(slot, [slot], text, iv.reply_language, iv.allow_ai and not by_admin, live=True)
+    res, _ = extract(slot, [slot], text, iv.reply_language, iv.allow_ai and not by_admin, live=True, about=about(s, iv))
     f = next((x for x in res.facts if x.slot == slot_key), None)
     if f is None:
         return False
