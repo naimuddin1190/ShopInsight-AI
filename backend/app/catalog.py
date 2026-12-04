@@ -160,9 +160,16 @@ def match(catalog: dict, text: str, loose: bool = False) -> list[str]:
     for key, (_, _, aliases) in catalog.items():
         for a in aliases:
             a = nfc(a).lower()
+            bangla = bool(re.search(r"[ঀ-৿]", a))
             ends = "ের|র|ে|টা|ও|ই" + ("|তে|য়|য়|েতে|কে|দের|গুলো|টাই|েও|েই" if loose else "")
-            suffix = f"(?:{ends})?" if re.search(r"[ঀ-৿]", a) else ("(?:s|es)?" if loose else "")
-            m = re.search(rf"(?<![a-zঀ-৿]){re.escape(a)}{suffix}(?![a-zঀ-৿])", t)
+            suffix = (f"(?:{ends})?" + ("(?:ই|ও)?" if loose else "")) if bangla else ("(?:s|es)?" if loose else "")
+            # Loose: a choice written with its ending (বাসায়) also matches the same word with another ending (বাসাতেই).
+            bases = [a]
+            if loose and bangla:
+                stem = re.sub(rf"(?:{ends})$", "", a)
+                if stem != a and len(stem) >= 3:
+                    bases.append(stem)
+            m = next((m for b in bases if (m := re.search(rf"(?<![a-zঀ-৿]){re.escape(b)}{suffix}(?![a-zঀ-৿])", t))), None)
             if m:
                 found.append((m.start(), key))
                 break

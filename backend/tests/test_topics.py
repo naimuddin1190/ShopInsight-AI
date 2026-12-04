@@ -246,3 +246,50 @@ def test_country_map(person):
     assert "sylhet" in r["mine"] and "sylhet" not in v.get(P + "/map").json()["mine"]
     assert not any(k in str(r) for k in ("M-1", "@gmail.com"))
     assert TestClient(app).get(P + "/map").status_code == 401
+
+
+def test_live_voice_on_a_topic(person):
+    """The live voice gets the study and each question's kind and choices, never the question list,
+    and an answer to a question it made up is not saved as an answer to the real one."""
+    from backend.app import live
+
+    a = admin_client()
+    t = a.post(P + "/topics", json=STUDY).json()
+    iid = start(a, topic_id=t["id"], shop_name="L-1").json()["id"]
+    v = answer(a, iid, "জি")
+    assert v["guide"]["kind"] == "amount" and "choices" not in v["guide"]
+    brief = live.instruction("q", False, "bn", {**STUDY, "questions": t["items"]}, v["guide"])
+    assert "পড়াশোনার অভ্যাস" in brief and "6 questions" in brief and STUDY["questions"][1]["bn"] not in brief
+
+    def live_turn(text, spoken, status="answered"):
+        r = a.post(f"{P}/interviews/{iid}/turns", json={"client_turn_id": uuid.uuid4().hex, "text": text, "spoken": spoken,
+                                                         "input_mode": "live", "answer_status": status})
+        return r.json()
+    q1 = STUDY["questions"][0]["bn"]
+    v = live_turn("বলতে চাই না", "আচ্ছা, পড়াশোনা নিয়ে আপনি কি সন্তুষ্ট? কোথায় বেশি পড়েন?", "refused")
+    assert v["messages"][-1]["text"] == q1 and v["progress"]["resolved"] == 0  # asked again, nothing saved
+    v = live_turn("প্রায় ৩ ঘণ্টা", "আপনি সাধারণত দিনে মোটামুটি কয় ঘণ্টা পড়াশোনা করেন?")  # a free rewording is fine
+    assert v["guide"]["kind"] == "choice" and v["guide"]["choices"] == ["বাসায়", "লাইব্রেরি", "কোচিং"]
+    got = {x["slot"]: x for x in a.get(f"{P}/interviews/{iid}").json()["answers"]}
+    assert got["q1"]["status"] == "answered" and got["q1"]["value"]["minimum"] == 3
+    v = live_turn("বাসাতেই বেশি পড়ি", "কোথায় পড়তে বেশি ভালো লাগে?")
+    got = {x["slot"]: x for x in a.get(f"{P}/interviews/{iid}").json()["answers"]}
+    assert got["q2"]["value"] == {"item": t["items"][1]["options"][0]["key"]} and got["q2"]["status"] == "answered"
+    a.__exit__(None, None, None)
+
+
+def test_unsure_is_not_no_and_hints_follow_the_kind(person):
+    """'জানি না' leaves a question unanswered, never a 'no'; a reply that fits no choice gets the choices as a hint."""
+    a = admin_client()
+    t = a.post(P + "/topics", json=STUDY).json()
+    iid = start(a, topic_id=t["id"], shop_name="U-1").json()["id"]
+    answer(a, iid, "জি")
+    answer(a, iid, "৩ ঘণ্টা")
+    v = answer(a, iid, "গাছের নিচে")  # none of the choices
+    assert v["messages"][-1]["text"].endswith("যেমন: বাসায়, লাইব্রেরি অথবা কোচিং।")
+    answer(a, iid, "বাসায়")
+    answer(a, iid, "বই")
+    answer(a, iid, "জানি না")  # do you have a tutor?
+    got = {x["slot"]: x for x in a.get(f"{P}/interviews/{iid}").json()["answers"]}
+    assert got["q4"]["status"] == "unknown" and got["q4"]["value"] is None
+    a.__exit__(None, None, None)

@@ -69,6 +69,7 @@ export function useGemini({ iv, enabled, send, onProblem, onFail }: {
     const alive = () => { clearTimeout(r.current.idle); r.current.idle = setTimeout(() => { if (!stale()) pause("micQuiet"); }, IDLE); };
     const iv0 = latest.current && latest.current.id === now.current.iv.id && latest.current.messages.length > now.current.iv.messages.length ? latest.current : now.current.iv;
     let heard = "", spoken = "", heardAt = 0, closing = false, thinking = false, leaving = false;
+    let guide: Interview["guide"] = iv0.guide ?? null; // the kind and choices of the question being asked, for the voice
     let savedAt = 0, saved = "", ask = bare(iv0.messages.findLast((m) => m.role === "ai")?.text), spokeSince = true; // the last saved answer, and whether the AI has talked after it
     let owed = 0, reminded = false, opened = 0, spokeAt = 0, asleep = 0; // since when the AI owes us words
     let repeats = 0, before = "", after = ""; // what the AI said before and after the words it heard
@@ -143,6 +144,7 @@ export function useGemini({ iv, enabled, send, onProblem, onFail }: {
       latest.current = next;
       closing = next.status !== "consent" && next.status !== "asking";
       ask = bare(next.messages.findLast((m) => m.role === "ai")?.text);
+      guide = next.guide ?? null;
       return next;
     };
 
@@ -171,7 +173,7 @@ export function useGemini({ iv, enabled, send, onProblem, onFail }: {
       thinking = false; savedAt = Date.now(); saved = same(text); heard = ""; spokeSince = false; spoken = ""; before = ""; after = ""; repeats = 0; setCaption(""); setWords("");
       if (leaving) { if (closing) pause(); else void restart.current(); return; }
       owe();
-      reply({ ask, done: closing });
+      reply({ ask, done: closing, ...(guide ?? {}) });
     };
 
     const onmessage = (m: LiveServerMessage) => {

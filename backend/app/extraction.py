@@ -33,9 +33,22 @@ class Result:
     facts: list[Fact]
     provider: str
     followup: str | None = None
+    reaction: str | None = None  # a few words that show the answer was heard; never a fact or a number
+
+
+UNSURE = re.compile(r"জানি\s*না|জানিনা|জানা\s*নেই|জানা\s*নাই|বলতে\s*পারব\s*না|বলতে\s*পারবো\s*না|বলতে\s*পারি\s*না|মনে\s*নেই|মনে\s*নাই|খেয়াল\s*নেই|"
+                    r"ঠিক\s*নিশ্চিত\s*না|\bjani\s*na\b|\bdon'?t\s+know\b|\bdo\s+not\s+know\b|\bnot\s+sure\b|\bno\s+idea\b|"
+                    r"\bcan'?t\s+say\b|\bcannot\s+say\b|\bdon'?t\s+remember\b")
+
+
+def unsure(text: str) -> bool:
+    """'জানি না', "I don't know": a missing answer, never a no."""
+    return bool(UNSURE.search(nfc(text).lower()))
 
 
 def yesno(text: str) -> bool | None:
+    if unsure(text):
+        return None
     words = set(re.findall(r"[a-z]+|[ঀ-৿]+", nfc(text).lower()))
     if words & {nfc(w) for w in NO}:
         return False
@@ -187,6 +200,7 @@ class _LLMFact(BaseModel):
 class _LLMOut(BaseModel):
     facts: list[_LLMFact]
     followup: str | None = None
+    reaction: str | None = None
 
 
 PROMPT = """You extract facts from one answer in {about}.
@@ -196,8 +210,12 @@ Keep ranges as minimum/maximum; set is_estimated for approximate values.
 Fields by kind: number/range/money/price/amount/taka -> minimum, maximum, is_estimated (price also unit);
 products/payments/challenges/multi -> items from that slot's allowed ids; shop_type/choice -> items with one id;
 yesno -> answer; text -> text copied exactly from the answer.
-You may fill any open slot the answer clearly covers.
-If the CURRENT slot is not clearly answered, set followup to ONE short, polite, simple clarifying question in {lang}. Otherwise leave it null.
+{cover}
+If the CURRENT slot is not clearly answered, set followup to ONE short, polite, simple clarifying question in {lang} about the CURRENT question only
+(for a choice or multi slot you may name its allowed choices). Otherwise leave it null.
+reaction: 2 to 7 words in {lang} that a kind interviewer would say right after hearing this answer, showing they listened,
+in correct, natural grammar, such as "আচ্ছা, লাইব্রেরিতে।", "বুঝলাম, সময়ের সমস্যা।", "I see, mostly Uber." (you may echo one word the person used).
+No numbers, no question, no praise, no judgement, no advice, no facts. null if unsure.
 Open slots (slot: kind and allowed ids with their names): {slots}
 Allowed units for price: {units}
 CURRENT slot: {cur}
@@ -208,7 +226,42 @@ Question asked: {q}
 SHOP_ABOUT = "a Bangladeshi shopkeeper interview"
 
 
-def extract_gemini(slot, open_slots, answer: str, lang: str, timeout: int = 12_000, about: str = SHOP_ABOUT) -> Result:
+COVER_ANY = "You may fill any open slot the answer clearly covers."
+COVER_WRITTEN = ("Fill the CURRENT slot. Fill another open slot only when the answer states that slot's number or choice outright; "
+                 "never fill another text or yesno slot.")
+
+
+def _agrees(kind: str, v: dict, quote: str, key: str, opts: dict) -> bool:
+    """A value for a question that was not asked counts only if the plain text rules read the same value in its quote."""
+    r = rule_value(kind, quote, key, opts)
+    if not r:
+        return False
+    if kind in ("amount", "taka"):
+        return (float(r["minimum"]), float(r["maximum"])) == (float(v["minimum"]), float(v["maximum"]))
+    if kind == "choice":
+        return r.get("item") == v.get("item")
+    if kind == "multi":
+        return set(r.get("items") or []) == set(v.get("items") or [])
+    return False
+
+
+def _script_ok(text: str, lang: str) -> bool:
+    """Only the interview's own letters: the model sometimes slips into Hindi or another script."""
+    letters = re.findall(r"[^\W\d_]", text)
+    if lang == "en":
+        return all(ch.isascii() for ch in letters)
+    return bool(letters) and all("ঀ" <= ch <= "৿" for ch in letters)
+
+
+def _reaction(text: str | None) -> str | None:
+    t = " ".join((text or "").split()).strip()
+    if not t or not _script_ok(t, "bn" if re.search(r"[ঀ-৿]", t) else "en") or len(t) > 60 or re.search(r"[0-9০-৯?？]", t) or parse_numbers(t) or t.count("।") + t.count(".") > 1:
+        return None
+    return t if t[-1] in "।.!" else t + "।"
+
+
+def extract_gemini(slot, open_slots, answer: str, lang: str, timeout: int = 12_000, about: str = SHOP_ABOUT,
+                   written: bool = False) -> Result:
     from google import genai
     from google.genai import types
 
@@ -223,7 +276,7 @@ def extract_gemini(slot, open_slots, answer: str, lang: str, timeout: int = 12_0
         model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
         contents=PROMPT.format(
             lang="English" if lang == "en" else "simple Bangladeshi Bangla",
-            about=about, slots=json.dumps(desc, ensure_ascii=False), units=list(c.UNIT_ALIASES),
+            about=about, slots=json.dumps(desc, ensure_ascii=False), units=list(c.UNIT_ALIASES), cover=COVER_WRITTEN if written else COVER_ANY,
             cur=slot[0], q=slot[3] if lang == "en" else slot[2], a=masked),
         config=types.GenerateContentConfig(response_mime_type="application/json",
                                            response_schema=_LLMOut, temperature=0),
@@ -253,26 +306,40 @@ def extract_gemini(slot, open_slots, answer: str, lang: str, timeout: int = 12_0
             v = {"text": f.text}
         conf = max(0.0, min(1.0, f.confidence))
         ok = validate(Fact(f.slot, v, f.quote, conf), kind, masked, options(by_key[f.slot]))
+        if ok and written and f.slot != slot[0] and (
+                kind not in ("amount", "taka", "choice", "multi") or ok.status != "accepted"
+                or not _agrees(kind, ok.value, ok.quote, f.slot, options(by_key[f.slot]))):
+            continue  # a researcher's question the person was not asked yet is asked, not guessed
         if ok:
             facts[f.slot] = ok
+    cur = facts.get(slot[0])
+    if written and cur:  # the same words cannot answer two questions
+        mine = nfc(cur.quote).lower()
+        used = {cur.value.get("minimum"), cur.value.get("maximum")} - {None}
+        for k in [k for k, f in facts.items() if k != slot[0] and (
+                nfc(f.quote).lower() == mine or mine in nfc(f.quote).lower()
+                or used & {f.value.get("minimum"), f.value.get("maximum")})]:
+            del facts[k]
     fu = (out.followup or "").strip()
-    if not (0 < len(fu) <= 160 and fu.count("?") <= 1):
+    if not (0 < len(fu) <= 160 and fu.count("?") <= 1 and _script_ok(fu, lang)):
         fu = ""
-    return Result(list(facts.values()), "gemini", fu or None)
+    return Result(list(facts.values()), "gemini", fu or None, _reaction(out.reaction))
 
 
-def extract(slot, open_slots, answer: str, lang: str, allow_ai: bool, live: bool = False, about: str = SHOP_ABOUT) -> tuple[Result, bool]:
+def extract(slot, open_slots, answer: str, lang: str, allow_ai: bool, live: bool = False, about: str = SHOP_ABOUT,
+            written: bool = False) -> tuple[Result, bool]:
     """Returns (result, ai_degraded). A live conversation cannot wait, so clear typed answers skip the LLM there."""
     if not allow_ai or not os.getenv("GEMINI_API_KEY"):
         return extract_rules(slot, answer), False
-    if live and slot[1] != "text":
+    # Rules may catch only some of several things named, and a "না" inside a longer sentence is not always a no.
+    if live and slot[1] not in ("text", "multi") and (slot[1] not in ("yesno", "choice") or len(answer.split()) <= 4):
         quick = extract_rules(slot, answer)
         if quick.facts and all(f.status == "accepted" for f in quick.facts):
             return quick, False
     try:
-        res = extract_gemini(slot, open_slots, answer, lang, 6_000 if live else 12_000, about)
+        res = extract_gemini(slot, open_slots, answer, lang, 10_000 if live else 12_000, about, written)  # 10 s is the least the API accepts
     except Exception as e:  # provider failure must not stop the interview
-        log.warning("gemini failed: %s", type(e).__name__)
+        log.warning("gemini failed: %s %s", type(e).__name__, getattr(e, "code", ""))
         return extract_rules(slot, answer), True
     if not any(f.slot == slot[0] for f in res.facts):
         rules = extract_rules(slot, answer)

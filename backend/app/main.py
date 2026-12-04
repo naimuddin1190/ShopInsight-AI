@@ -106,7 +106,7 @@ def view(s, iv: Interview, degraded=False) -> dict:
     return {"id": iv.id, "status": iv.status, "shop_name": iv.shop_name, "district": iv.district, "topic": topic_brief(s, iv),
             "reply_language": iv.reply_language, "allow_ai": iv.allow_ai, "is_sample": iv.is_sample,
             "started_at": iv.started_at, "completed_at": iv.completed_at, "mode": iv.mode or "text",
-            "voice": iv.voice or "female", "excluded": bool(iv.excluded), "progress": eng.progress(s, iv), "ai_degraded": degraded,
+            "voice": iv.voice or "female", "excluded": bool(iv.excluded), "progress": eng.progress(s, iv), "ai_degraded": degraded, "guide": eng.guide(s, iv),
             "messages": [{"id": m.id, "role": m.role, "text": m.text, "stt_draft": m.stt_draft,
                           "input_mode": m.input_mode, "language": m.language, "created_at": m.created_at} for m in msgs]}
 
@@ -322,12 +322,17 @@ def live_token(iid: str, me: Me = Depends(require)):
         msgs = list(s.scalars(select(Message).where(Message.interview_id == iid).order_by(Message.seq)))
         question, first, lang = next(m.text for m in reversed(msgs) if m.role == "ai"), iv.status == "consent", iv.language_mode
         voice = iv.voice
+        if iv.status == "asking" and iv.current_slot:  # the bare question, without the reaction to the typed answer before it
+            slot = next((x for x in eng.all_slots(s, iv, eng.states(s, iv)) if x[0] == iv.current_slot), None)
+            plain = slot and eng.qtext(slot, iv.reply_language)
+            question = plain if plain and question.endswith(plain) else question
+        guide = eng.guide(s, iv)
         t = eng.topic_of(s, iv)
-        topic = None if t.builtin else tp.pick(t.title_bn, t.title_en, "en")
+        topic = None if t.builtin else {k: getattr(t, k) for k in ("title_bn", "title_en", "intro_bn", "intro_en", "subject_bn", "subject_en", "questions")}
     if not me.is_admin and not _token_allowed(me.user_id):
         raise HTTPException(429, "too_many_attempts")
     try:
-        return {"token": live.create_token(question, first, lang, voice, topic), "model": live.model()}
+        return {"token": live.create_token(question, first, lang, voice, topic, guide), "model": live.model()}
     except Exception as e:
         log.warning("live token failed: %s", type(e).__name__)
         raise HTTPException(503, "live_unavailable")
