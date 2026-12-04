@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, AudioLines, ChartColumn, ChevronRight, LoaderCircle, LockKeyhole, MapPinned, MessagesSquare, ShieldCheck } from "lucide-react";
+import { ArrowLeft, AudioLines, ChartColumn, ChevronRight, LoaderCircle, LogIn, LockKeyhole, MapPinned, MessagesSquare, ShieldCheck } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -9,7 +9,7 @@ import { API, call, type Me, type Meta } from "@/lib/api";
 import { ChatBanner } from "./chat-banner";
 import { CountryMap } from "./country-map";
 import { GoogleButton } from "./google";
-import { InstallButton } from "./install";
+import { InstallButton, LogoMark } from "./install";
 import { PasswordField } from "./password";
 import { SessionContext } from "./session";
 import { Notice } from "./ui";
@@ -52,20 +52,30 @@ function Welcome({ state, onRetry, onIn }: { state: "loading" | "out" | "down"; 
   const locale = useLocale() === "en" ? "en" : "bn";
   return (
     <div className="flex min-h-dvh flex-1 flex-col bg-canvas">
+      {/* Phones: the way in stays at the top while the picture and the map scroll by. */}
+      <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-white/10 bg-[#06251f]/95 px-4 py-2.5 text-white backdrop-blur lg:hidden">
+        <span className="flex min-w-0 items-center gap-2"><LogoMark className="size-8 shrink-0" /><b className="truncate whitespace-nowrap font-display text-base">Interviewer<span className="text-emerald-300">-Ai</span></b></span>
+        <span className="ml-auto"><LangSwitch dark compact /></span>
+        <a href="#login" data-nav-login className="shrink-0 rounded-xl bg-emerald-400 px-3.5 py-2 text-sm font-bold text-night shadow-sm transition hover:bg-emerald-300">{t("navLogin")}</a>
+      </header>
       <div className="grid lg:min-h-[44rem] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <section className="night relative flex flex-col gap-8 overflow-hidden p-6 text-white sm:p-10 lg:p-14">
-          <div className="flex items-center justify-between gap-4"><Logo light /><LangSwitch dark /></div>
+          <div className="hidden items-center justify-between gap-4 lg:flex"><Logo light /><LangSwitch dark /></div>
           <div className="max-w-xl">
             <h1 className="text-3xl font-bold sm:text-4xl lg:text-5xl">{t("hero")}</h1>
             <ul className="mt-6 flex flex-wrap gap-2 text-sm text-emerald-50/90">
               {([[AudioLines, "p1"], [ShieldCheck, "p2"], [ChartColumn, "p3"]] as const).map(([Icon, k]) => (
                 <li key={k} className="flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/10"><Icon className="size-4 shrink-0 text-emerald-300" />{t(k)}</li>))}
             </ul>
+            <div className="mt-6 lg:hidden">
+              <a href="#login" className="flex w-full items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3.5 font-bold text-brand shadow-lg shadow-black/20 transition hover:bg-emerald-50"><LogIn className="size-5" />{t("cta")}</a>
+              <p className="mt-2 text-center text-xs text-emerald-50/75">{t("ctaNote")}</p>
+            </div>
           </div>
           <ChatBanner className="max-w-xl" />
           <div className="mt-auto hidden flex-wrap items-center gap-4 lg:flex"><InstallButton className="btn-night" /><Link href="/privacy" className="text-sm text-emerald-50/70 underline-offset-4 hover:underline">{ta("privacy")}</Link></div>
         </section>
-        <section className="grid place-items-center bg-white p-6 sm:p-10">
+        <section id="login" className="grid scroll-mt-[57px] place-items-center bg-white p-6 sm:p-10">
           <div className="w-full max-w-sm">
             {state === "loading" ? <div role="status" className="text-center text-muted"><LoaderCircle className="mx-auto mb-3 size-8 animate-spin text-brand" />{t("waking")}</div>
               : state === "down" ? <Notice tone="error" title={ta("errorTitle")} action={<button className="btn !py-2 text-sm" onClick={onRetry}>{ta("retry")}</button>}>{ta("error")}</Notice>

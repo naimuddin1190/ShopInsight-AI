@@ -2,7 +2,7 @@
 
 import { Check, Download, Laptop, MoreVertical, Share, Smartphone, SquarePlus, X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
 
 type Prompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
 
@@ -85,10 +85,12 @@ function InstallDialog({ onClose }: { onClose: () => void }) {
 
 /** The Interviewer-Ai mark: a speech bubble holding a rising chart, what people say turned into numbers. */
 export function LogoMark({ className = "size-11", flat = false }: { className?: string; flat?: boolean }) {
+  // One id per mark: a page can hold a hidden copy, and a gradient inside a hidden SVG paints nothing elsewhere.
+  const g = "si-g" + useId().replace(/[^a-zA-Z0-9]/g, "");
   return (
     <svg viewBox="0 0 512 512" className={className} aria-hidden="true">
-      <defs><linearGradient id="si-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#14a085" /><stop offset="1" stopColor="#064a3f" /></linearGradient></defs>
-      <rect width="512" height="512" rx="116" fill={flat ? "rgb(255 255 255 / 0.12)" : "url(#si-g)"} />
+      <defs><linearGradient id={g} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#14a085" /><stop offset="1" stopColor="#064a3f" /></linearGradient></defs>
+      <rect width="512" height="512" rx="116" fill={flat ? "rgb(255 255 255 / 0.12)" : `url(#${g})`} />
       <path d="M136 132h240a44 44 0 0 1 44 44v132a44 44 0 0 1-44 44H250l-74 58v-58h-40a44 44 0 0 1-44-44V176a44 44 0 0 1 44-44z" fill="#fff" />
       <rect x="166" y="248" width="40" height="64" rx="12" fill="#0b6b5c" />
       <rect x="236" y="208" width="40" height="104" rx="12" fill="#0b6b5c" />
