@@ -62,7 +62,7 @@ function Welcome({ state, onRetry, onIn }: { state: "loading" | "out" | "down"; 
                 <li key={k} className="flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/10"><Icon className="size-4 shrink-0 text-emerald-300" />{t(k)}</li>))}
             </ul>
           </div>
-          <ChatBanner className="hidden max-w-xl lg:block" />
+          <ChatBanner className="max-w-xl" />
           <div className="mt-auto hidden flex-wrap items-center gap-4 lg:flex"><InstallButton className="btn-night" /><Link href="/privacy" className="text-sm text-emerald-50/70 underline-offset-4 hover:underline">{ta("privacy")}</Link></div>
         </section>
         <section className="grid place-items-center bg-white p-6 sm:p-10">
@@ -74,8 +74,7 @@ function Welcome({ state, onRetry, onIn }: { state: "loading" | "out" | "down"; 
         </section>
       </div>
       <section className="night p-6 sm:p-10 lg:hidden">
-        <ChatBanner />
-        <div className="mt-6 flex flex-wrap items-center gap-4"><InstallButton className="btn-night" /><Link href="/privacy" className="text-sm text-emerald-50/70 underline-offset-4 hover:underline">{ta("privacy")}</Link></div>
+        <div className="flex flex-wrap items-center gap-4"><InstallButton className="btn-night" /><Link href="/privacy" className="text-sm text-emerald-50/70 underline-offset-4 hover:underline">{ta("privacy")}</Link></div>
       </section>
       <section className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-8 sm:py-14">
         <div className="card p-6 sm:p-8">
