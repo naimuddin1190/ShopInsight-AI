@@ -1,11 +1,13 @@
 "use client";
 
-import { AudioLines, ChartColumn, LoaderCircle, LockKeyhole, ShieldCheck, Store } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { ArrowLeft, AudioLines, ChartColumn, ChevronRight, LoaderCircle, LockKeyhole, MapPinned, ShieldCheck, Store } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { API, call, type Me, type Meta } from "@/lib/api";
+import { ChatBanner } from "./chat-banner";
+import { CountryMap } from "./country-map";
 import { GoogleButton } from "./google";
 import { InstallButton } from "./install";
 import { PasswordField } from "./password";
@@ -45,24 +47,44 @@ export function Gate({ children }: { children: ReactNode }) {
 
 function Welcome({ state, onRetry, onIn }: { state: "loading" | "out" | "down"; onRetry: () => void; onIn: (to?: string) => Promise<void> }) {
   const t = useTranslations("login");
+  const tw = useTranslations("welcome");
   const ta = useTranslations("app");
+  const locale = useLocale() === "en" ? "en" : "bn";
   return (
-    <div className="grid min-h-dvh flex-1 lg:grid-cols-2">
-      <section className="night flex flex-col justify-between gap-8 p-6 text-white sm:p-10 lg:p-14">
-        <div className="flex items-center justify-between gap-4"><Logo light /><LangSwitch dark /></div>
-        <div className="max-w-lg">
-          <h1 className="text-3xl font-bold sm:text-4xl lg:text-5xl">{t("hero")}</h1>
-          <ul className="mt-8 hidden space-y-4 text-emerald-50/85 sm:block">
-            {([[AudioLines, "p1"], [ShieldCheck, "p2"], [ChartColumn, "p3"]] as const).map(([Icon, k]) => (
-              <li key={k} className="flex items-center gap-4"><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/10"><Icon className="size-5 text-emerald-300" /></span>{t(k)}</li>))}
-          </ul>
-        </div>
-        <div className="flex flex-wrap items-center gap-4"><InstallButton className="btn-night" /><Link href="/privacy" className="text-sm text-emerald-50/70 underline-offset-4 hover:underline">{ta("privacy")}</Link></div>
+    <div className="flex min-h-dvh flex-1 flex-col bg-canvas">
+      <div className="grid lg:min-h-[44rem] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <section className="night relative flex flex-col gap-8 overflow-hidden p-6 text-white sm:p-10 lg:p-14">
+          <div className="flex items-center justify-between gap-4"><Logo light /><LangSwitch dark /></div>
+          <div className="max-w-xl">
+            <h1 className="text-3xl font-bold sm:text-4xl lg:text-5xl">{t("hero")}</h1>
+            <ul className="mt-6 flex flex-wrap gap-2 text-sm text-emerald-50/90">
+              {([[AudioLines, "p1"], [ShieldCheck, "p2"], [ChartColumn, "p3"]] as const).map(([Icon, k]) => (
+                <li key={k} className="flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/10"><Icon className="size-4 shrink-0 text-emerald-300" />{t(k)}</li>))}
+            </ul>
+          </div>
+          <ChatBanner className="hidden max-w-xl lg:block" />
+          <div className="mt-auto hidden flex-wrap items-center gap-4 lg:flex"><InstallButton className="btn-night" /><Link href="/privacy" className="text-sm text-emerald-50/70 underline-offset-4 hover:underline">{ta("privacy")}</Link></div>
+        </section>
+        <section className="grid place-items-center bg-white p-6 sm:p-10">
+          <div className="w-full max-w-sm">
+            {state === "loading" ? <div role="status" className="text-center text-muted"><LoaderCircle className="mx-auto mb-3 size-8 animate-spin text-brand" />{t("waking")}</div>
+              : state === "down" ? <Notice tone="error" title={ta("errorTitle")} action={<button className="btn !py-2 text-sm" onClick={onRetry}>{ta("retry")}</button>}>{ta("error")}</Notice>
+              : <Login onIn={onIn} />}
+          </div>
+        </section>
+      </div>
+      <section className="night p-6 sm:p-10 lg:hidden">
+        <ChatBanner />
+        <div className="mt-6 flex flex-wrap items-center gap-4"><InstallButton className="btn-night" /><Link href="/privacy" className="text-sm text-emerald-50/70 underline-offset-4 hover:underline">{ta("privacy")}</Link></div>
       </section>
-      <section className="grid place-items-center bg-white p-6 sm:p-10">
-        {state === "loading" ? <div role="status" className="max-w-xs text-center text-muted"><LoaderCircle className="mx-auto mb-3 size-8 animate-spin text-brand" />{t("waking")}</div>
-          : state === "down" ? <Notice tone="error" className="max-w-sm" title={ta("errorTitle")} action={<button className="btn !py-2 text-sm" onClick={onRetry}>{ta("retry")}</button>}>{ta("error")}</Notice>
-          : <Login onIn={onIn} />}
+      <section className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-8 sm:py-14">
+        <div className="card p-6 sm:p-8">
+          <div className="mb-6 flex items-start gap-4">
+            <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-brand-soft text-brand"><MapPinned className="size-6" /></span>
+            <div><h2 className="text-2xl font-bold">{tw("mapTitle")}</h2><p className="mt-1 text-sm text-muted">{tw("mapSub")}</p></div>
+          </div>
+          <CountryMap locale={locale} />
+        </div>
       </section>
     </div>
   );
@@ -92,7 +114,7 @@ function Login({ onIn }: { onIn: (to?: string) => Promise<void> }) {
   const go = (v: typeof view) => { setView(v); setError(null); setPassword(""); };
   const Icon = admin ? LockKeyhole : Store;
   return (
-    <div className="w-full max-w-sm space-y-6">
+    <div className="w-full space-y-6">
       <div className="grid size-14 place-items-center rounded-2xl bg-brand-soft text-brand"><Icon className="size-6" /></div>
       <div><h2 className="text-3xl font-bold">{admin ? t("adminTitle") : view === "forgot" ? t("forgotTitle") : t("title")}</h2><p className="mt-1 text-muted">{admin ? t("adminSub") : view === "forgot" ? t("forgotSub") : t("sub")}</p></div>
       {error && <Notice tone="error" compact>{error}</Notice>}
@@ -114,7 +136,12 @@ function Login({ onIn }: { onIn: (to?: string) => Promise<void> }) {
           <div className="flex items-center gap-4"><button className="btn flex-1" disabled={!email || !password}>{t("go")}</button><button type="button" className="text-sm text-brand underline-offset-4 hover:underline" onClick={() => go("forgot")}>{t("forgot")}</button></div>
         </form></>}
       {cfg?.demo && view === "start" && !busy && <div className="rounded-2xl border border-dashed border-line p-4"><p className="mb-3 text-xs text-muted">{t("demoNote")}</p><div className="flex gap-2">{(["user", "admin"] as const).map((role) => <button key={role} data-demo={role} className="btn-ghost flex-1" onClick={() => void send("demo", { role }, {}, "/")}>{t(`demo_${role}`)}</button>)}</div></div>}
-      <button className="text-sm text-muted underline-offset-4 hover:underline" onClick={() => go(view === "start" ? "admin" : "start")}>{view === "start" ? t("adminLink") : t("userLink")}</button>
+      <button type="button" data-toggle={view === "start" ? "admin" : "user"} onClick={() => go(view === "start" ? "admin" : "start")}
+        className="group flex w-full items-center gap-3 rounded-2xl border border-line bg-canvas px-4 py-3 text-left transition hover:-translate-y-0.5 hover:border-brand/40 hover:bg-brand-soft hover:shadow-md focus-visible:outline-2 focus-visible:outline-brand">
+        <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${view === "start" ? "bg-night text-emerald-300" : "bg-brand-soft text-brand"}`}>{view === "start" ? <LockKeyhole className="size-5" /> : <ArrowLeft className="size-5" />}</span>
+        <span className="min-w-0 flex-1 leading-tight"><b className="block font-semibold">{view === "start" ? t("adminLink") : t("backUser")}</b><span className="text-xs text-muted">{view === "start" ? t("adminHint") : t("backHint")}</span></span>
+        {view === "start" && <ChevronRight className="size-5 shrink-0 text-muted transition group-hover:translate-x-0.5 group-hover:text-brand" />}
+      </button>
     </div>
   );
 }

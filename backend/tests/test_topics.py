@@ -232,20 +232,26 @@ def test_etl_overview(person):
     a.__exit__(None, None, None)
 
 
-def test_country_map(person):
-    """Everyone signed in sees counts per district, never names; only finished, real interviews count."""
-    u, v = person(), person()
-    before = u.get(P + "/map").json()
+def test_public_map(person):
+    """The login page map is open to anyone and holds counts per district only; only finished, real interviews count."""
+    from backend.app import main
+
+    u = person()
+    anyone = TestClient(app)
+    main._map_cache["data"] = None
+    before = anyone.get(P + "/public/map").json()
     iid = start(u, shop_name="M-1", district="sylhet").json()["id"]
-    start(v, shop_name="M-2", district="sylhet")  # not finished: does not count
+    start(u, shop_name="M-2", district="sylhet")  # not finished: does not count
     with db.Session() as s:
         s.get(db.Interview, iid).status = "completed"
         s.commit()
-    r = u.get(P + "/map").json()
-    assert r["districts"]["sylhet"] == before["districts"].get("sylhet", 0) + 1 and r["total"] == before["total"] + 1
-    assert "sylhet" in r["mine"] and "sylhet" not in v.get(P + "/map").json()["mine"]
-    assert not any(k in str(r) for k in ("M-1", "@gmail.com"))
-    assert TestClient(app).get(P + "/map").status_code == 401
+    main._map_cache["data"] = None
+    r = anyone.get(P + "/public/map").json()
+    n = {d["key"]: d["n"] for d in r["districts"]}
+    old = {d["key"]: d["n"] for d in before["districts"]}
+    assert len(r["districts"]) == 64 and n["sylhet"] == old["sylhet"] + 1 and r["total"] == before["total"] + 1
+    assert set(r["districts"][0]) == {"key", "bn", "en", "division_bn", "division_en", "n"}
+    assert not any(k in str(r) for k in ("M-1", "@gmail.com", iid))
 
 
 def test_live_voice_on_a_topic(person):

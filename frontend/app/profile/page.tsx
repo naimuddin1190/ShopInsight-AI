@@ -4,7 +4,6 @@ import { Camera, Check, KeyRound, LoaderCircle, LogOut, MonitorSmartphone, Penci
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Avatar } from "@/components/avatar";
-import { CountryMap } from "@/components/country-map";
 import { GoogleButton } from "@/components/google";
 import { PasswordField } from "@/components/password";
 import { useSession } from "@/components/session";
@@ -61,7 +60,6 @@ function View({ d, reload }: { d: Profile; reload: () => void }) {
           <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">{([["email", d.email], ["count", t("countN", { n: n(d.interviews) })], ["since", date(d.created_at)], ["last", d.last_login_at ? time(d.last_login_at) : "–"]] as const).map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-sm text-muted">{t(k)}</dt><dd className="break-words font-medium">{v}</dd></div>)}</dl>
         </div>
       </section>
-      <CountryMap />
       {d.can_password && <Password d={d} changed={changed} reload={reload} />}
       <Box icon={<MonitorSmartphone className="size-5" />} title={t("devices")} sub={t("devicesSub", { n: n(d.devices) })}>
         <div className="flex flex-wrap gap-3">

@@ -1,87 +1,81 @@
 "use client";
 
-import { MapPinned, MessagesSquare, Users } from "lucide-react";
+import { MapPinned, MessagesSquare } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useCallback, useState } from "react";
-import { BdMap, MapLegend, MARK } from "@/components/bd-map";
-import { useFmt } from "@/components/shell";
-import { useLoad } from "@/components/ui";
-import type { CountryMap as Data, Meta } from "@/lib/api";
+import { useCallback, useEffect, useState } from "react";
+import { BdMap, MapLegend } from "@/components/bd-map";
+import { API } from "@/lib/api";
+
+type District = { key: string; bn: string; en: string; division_bn: string; division_en: string; n: number };
+type Data = { districts: District[]; total: number };
 
 /**
- * Where interviews come from, for anyone signed in: finished interviews per district, nothing else.
- * The person's own districts carry an amber ring, so they can find themselves on the map.
+ * Where interviews come from, for anyone, signed in or not: finished interviews per district, nothing else.
+ * Hover or tap a district for its number.
  */
-export function CountryMap() {
+export function CountryMap({ locale }: { locale: "bn" | "en" }) {
   const t = useTranslations("cmap");
-  const { n, locale } = useFmt();
-  const { data } = useLoad<Data>("/map");
-  const { data: meta } = useLoad<Meta>("/meta");
+  const [data, setData] = useState<Data | null | undefined>(undefined);
   const [mapOk, setMapOk] = useState(true);
   const onMap = useCallback((ok: boolean) => setMapOk(ok), []);
   const [picked, setPicked] = useState<string | null>(null);
-  if (!data || !meta) return <section className="card"><div className="h-72 animate-pulse rounded-2xl bg-canvas" /></section>;
+  useEffect(() => {
+    let gone = false;
+    fetch(`${API}/public/map`).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((d) => { if (!gone) setData(d); });
+    return () => { gone = true; };
+  }, []);
+  const fmt = new Intl.NumberFormat(locale === "bn" ? "bn-BD" : "en-US");
+  const n = (x: number) => fmt.format(x);
+  if (data === undefined) return <div className="h-80 animate-pulse rounded-3xl bg-canvas" />;
+  if (data === null) return null;
 
-  const name = (key: string) => { const d = meta.districts.find((x) => x.key === key); return d ? d[locale] : key; };
-  const division = (key: string) => { const dv = meta.districts.find((x) => x.key === key)?.division; const d = meta.divisions.find((x) => x.key === dv); return d ? d[locale] : ""; };
-  const value = (key: string) => data.districts[key] ?? 0;
-  const tip = (key: string) => `${name(key)}: ${value(key) ? t("ivN", { n: n(value(key)) }) : t("noneYet")}`;
-  const ranked = Object.entries(data.districts).sort((a, b) => b[1] - a[1]);
-  const max = ranked[0]?.[1] ?? 0;
-  const shown = picked ? [[picked, value(picked)] as [string, number]] : ranked.slice(0, 5);
-  const stats: [typeof Users, string, string][] = [
-    [MessagesSquare, t("interviews"), n(data.total)],
-    [Users, t("people"), n(data.people)],
-    [MapPinned, t("districts"), `${n(ranked.length)} / ${n(64)}`],
-  ];
+  const by = new Map(data.districts.map((d) => [d.key, d]));
+  const name = (key: string) => by.get(key)?.[locale] ?? key;
+  const value = (key: string) => by.get(key)?.n ?? 0;
+  const tip = (key: string) => {
+    const d = by.get(key);
+    return `${name(key)}${d ? ` · ${d[locale === "en" ? "division_en" : "division_bn"]}` : ""}: ${value(key) ? t("ivN", { n: n(value(key)) }) : t("noneYet")}`;
+  };
+  const ranked = data.districts.filter((d) => d.n > 0).sort((a, b) => b.n - a.n);
+  const max = ranked[0]?.n ?? 0;
+  const shown = picked ? data.districts.filter((d) => d.key === picked) : ranked.slice(0, 5);
 
   return (
-    <section className="card">
-      <div className="mb-4 flex items-start gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand"><MapPinned className="size-5" /></span>
-        <div className="min-w-0"><h2 className="text-lg font-semibold">{t("title")}</h2><p className="text-sm text-muted">{t("sub")}</p></div>
+    <div className="grid items-center gap-8 md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+      <div>
+        {mapOk ? <BdMap value={value} name={name} tip={tip} selected={picked} onPick={setPicked} onReady={onMap} />
+          : <p className="text-sm text-muted">{t("mapMissing")}</p>}
       </div>
-      {data.total === 0 ? <p className="rounded-2xl bg-canvas p-6 text-center text-sm text-muted">{t("empty")}</p> : (
-        <div className="grid items-start gap-6 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-          <div>
-            {mapOk ? <BdMap value={value} name={name} tip={tip} selected={picked} onPick={setPicked} onReady={onMap} marks={data.mine} />
-              : <p className="text-sm text-muted">{t("mapMissing")}</p>}
+      <div className="space-y-6">
+        <dl className="grid grid-cols-2 gap-3">
+          {([[MessagesSquare, t("interviews"), n(data.total)], [MapPinned, t("districts"), `${n(ranked.length)} / ${n(64)}`]] as const).map(([Icon, k, v]) => (
+            <div key={k} className="rounded-2xl bg-canvas p-4">
+              <dt className="flex items-center gap-1.5 text-xs text-muted"><Icon className="size-4 shrink-0 text-brand" />{k}</dt>
+              <dd className="mt-1 text-2xl font-bold tabular-nums">{v}</dd>
+            </div>))}
+        </dl>
+        {data.total === 0 ? <p className="rounded-2xl bg-canvas p-5 text-sm text-muted">{t("empty")}</p> : <div>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">{picked ? t("picked") : t("top")}</h3>
+            {picked && <button type="button" className="text-xs font-medium text-brand hover:underline" onClick={() => setPicked(null)}>{t("showTop")}</button>}
           </div>
-          <div className="space-y-5">
-            <dl className="grid grid-cols-3 gap-2">{stats.map(([Icon, k, v]) => (
-              <div key={k} className="min-w-0 rounded-2xl bg-canvas p-3">
-                <dt className="flex items-start gap-1 text-[11px] leading-tight text-muted"><Icon className="size-3.5 shrink-0" /><span>{k}</span></dt>
-                <dd className="mt-1 text-lg font-bold tabular-nums">{v}</dd>
-              </div>))}
-            </dl>
-            <div>
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold">{picked ? t("picked") : t("top")}</h3>
-                {picked && <button type="button" className="text-xs font-medium text-brand hover:underline" onClick={() => setPicked(null)}>{t("showTop")}</button>}
+          <ul className="space-y-3">{shown.map((d) => (
+            <li key={d.key}>
+              <div className="mb-1 flex items-baseline justify-between gap-2 text-sm">
+                <span className="min-w-0 truncate"><b className="font-medium">{d[locale]}</b> <span className="text-xs text-muted">{d[locale === "en" ? "division_en" : "division_bn"]}</span></span>
+                <span className="shrink-0 tabular-nums">{d.n ? t("ivN", { n: n(d.n) }) : t("noneYet")}</span>
               </div>
-              <ul className="space-y-2.5">{shown.map(([k, v]) => (
-                <li key={k}>
-                  <div className="mb-1 flex items-baseline justify-between gap-2 text-sm">
-                    <span className="min-w-0 truncate"><b className="font-medium">{name(k)}</b> <span className="text-xs text-muted">{division(k)}</span></span>
-                    <span className="shrink-0 tabular-nums">{v ? t("ivN", { n: n(v) }) : t("noneYet")}</span>
-                  </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-brand" style={{ width: `${max ? Math.max(3, (v / max) * 100) : 0}%` }} /></div>
-                </li>))}
-              </ul>
-              {!picked && <p className="mt-2 text-xs text-muted">{t("tapHint")}</p>}
-            </div>
-            <div className="space-y-2 border-t border-line pt-4">
-              <MapLegend max={max} fmt={n} none={t("zero")} />
-              <p className="flex items-start gap-1.5 text-xs text-muted">
-                <i className="mt-0.5 size-3 shrink-0 rounded-full ring-2 ring-white" style={{ background: MARK }} />
-                {data.mine.length ? t("mine", { list: data.mine.map(name).join(", ") }) : t("mineNone")}
-              </p>
-              <p className="text-xs text-muted">{t("privacy")}</p>
-              {mapOk && <p className="text-[11px] text-muted">{t("source")}</p>}
-            </div>
-          </div>
+              <div className="h-2 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-brand" style={{ width: `${max ? Math.max(3, (d.n / max) * 100) : 0}%` }} /></div>
+            </li>))}
+          </ul>
+        </div>}
+        <div className="space-y-2 border-t border-line pt-4">
+          <MapLegend max={max} fmt={n} none={t("zero")} />
+          <p className="text-xs text-muted">{t("hoverHint")}</p>
+          <p className="text-xs text-muted">{t("privacy")}</p>
+          {mapOk && <p className="text-[11px] text-muted">{t("source")}</p>}
         </div>
-      )}
-    </section>
+      </div>
+    </div>
   );
 }

@@ -21,7 +21,6 @@ export type Row = Base & { person?: Person; review?: number; topic?: { id: strin
 export type Label = { bn: string; en: string };
 export type Meta = { ai_configured: boolean; live: boolean; districts: (Label & { key: string; division: string })[]; divisions: (Label & { key: string })[]; labels: Record<string, Label> };
 export type Count = { key: string; shops: number };
-export type CountryMap = { districts: Record<string, number>; total: number; people: number; mine: string[] };
 export type Analytics = {
   overview: { interviews: number; completed: number; open: number; declined: number; shops: number; locations: number; completeness: number | null; review: number };
   popular: Count[]; rising: Count[]; scarce: Count[]; payments: Count[]; challenges: Count[]; credit: Count[]; districts: Count[];

@@ -186,17 +186,24 @@ def my_interviews(me: Me = Depends(require)):
                 "left_today": None if me.is_admin else max(0, daily_limit() - today)}
 
 
-@api.get(P + "/map")
-def country_map(me: Me = Depends(require)):
-    """How many finished interviews came from each district, for everyone signed in. Counts only: no names, shops or answers.
-    Sample and excluded interviews never count. `mine` marks the districts this person's own interviews came from."""
+_map_cache: dict = {"at": 0.0, "data": None}
+
+
+@app.get(P + "/public/map")
+def public_map():
+    """For the login page, so open to anyone: finished interviews per district and their totals. Counts only, never a name,
+    shop or answer. Sample and excluded interviews never count. Kept for a minute so a busy page cannot load the database."""
+    if _map_cache["data"] is not None and time.monotonic() - _map_cache["at"] < 60:
+        return _map_cache["data"]
     real = (Interview.status == "completed", Interview.is_sample.is_(False), Interview.excluded.is_(False))
     with Session() as s:
         rows = dict(s.execute(select(Interview.district, func.count()).where(*real).group_by(Interview.district)).all())
-        people = s.scalar(select(func.count(func.distinct(Interview.user_id))).where(*real)) or 0
-        mine = set(s.scalars(select(Interview.district).where(*real, Interview.user_id == me.user_id))) if me.user_id else set()
-    rows = {k: v for k, v in rows.items() if k in c.DISTRICTS and k != "other"}
-    return {"districts": rows, "total": sum(rows.values()), "people": people, "mine": sorted(mine & rows.keys())}
+    div = c.DIVISIONS
+    data = {"districts": [{"key": k, "bn": v[0], "en": v[1], "division_bn": div[c.DIVISION_OF[k]][0], "division_en": div[c.DIVISION_OF[k]][1],
+                           "n": rows.get(k, 0)} for k, v in c.DISTRICTS.items() if k in c.DIVISION_OF]}
+    data["total"] = sum(d["n"] for d in data["districts"])
+    _map_cache.update(at=time.monotonic(), data=data)
+    return data
 
 
 @admin.get(P + "/interviews")

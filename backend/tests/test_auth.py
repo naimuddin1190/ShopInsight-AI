@@ -18,7 +18,8 @@ def client(monkeypatch):
 
 
 def test_every_route_is_protected(client):
-    public = {P + "/health", P + "/auth/login", P + "/auth/logout", P + "/auth/config", P + "/auth/google", P + "/auth/demo", P + "/auth/password"}
+    public = {P + "/health", P + "/auth/login", P + "/auth/logout", P + "/auth/config", P + "/auth/google", P + "/auth/demo", P + "/auth/password",
+              P + "/public/map"}  # counts per district only, for the login page
     paths = client.get("/openapi.json").json()["paths"]
     checked = 0
     for path, ops in paths.items():
