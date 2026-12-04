@@ -1,6 +1,6 @@
 "use client";
 
-import { AudioLines, ChartColumn, CircleCheck, Keyboard, LoaderCircle, Mic, Pause, Play, Plus, RotateCcw, Send, TriangleAlert, Volume2, VolumeX } from "lucide-react";
+import { AudioLines, ChartColumn, CircleCheck, Keyboard, LoaderCircle, Mic, Pause, Play, Plus, RotateCcw, Send, Volume2, VolumeX } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -10,6 +10,7 @@ import { InterviewView } from "./interview-view";
 import { useLive, type Phase, type Spoken } from "./live";
 import { useSession } from "./session";
 import { useFmt } from "./shell";
+import { Notice } from "./ui";
 
 // The service sometimes transcribes a word in another script; show the planned text then.
 const clean = (s?: string | null) => (s && /^[ঀ-৿।॥‌‍ -~“”‘’–—৳]+$/.test(s) ? s : "");
@@ -94,7 +95,7 @@ export function Chat({ initial, voice, aiConfigured, liveModel }: { initial: Int
         <p className="mx-auto mt-2 max-w-xl text-emerald-50/85">{last?.text}</p>
         <div className="mt-6 flex flex-wrap justify-center gap-3"><Link href="/interview" className="btn-night !px-5 !py-3"><Plus className="size-5" />{t("again")}</Link><Link href="/" className="btn-night !bg-white !px-5 !py-3 !text-brand"><ChartColumn className="size-5" />{me.role === "admin" ? t("seeData") : t("mine")}</Link></div>
       </section>
-      {iv.status === "completed" && <p className="no-print flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-950"><TriangleAlert className="size-5 shrink-0" />{t("checkNote")}</p>}
+      {iv.status === "completed" && <Notice tone="info" className="no-print">{t("checkNote")}</Notice>}
       {iv.status === "completed" && <InterviewView id={iv.id} embedded />}
     </div>
   );
@@ -116,7 +117,7 @@ export function Chat({ initial, voice, aiConfigured, liveModel }: { initial: Int
       </div>
       <div ref={log} data-log className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5" aria-live="polite">{bubbles}{busy && <LoaderCircle className="size-5 animate-spin text-brand" />}</div>
       <div className="border-t border-line p-4">
-        {notice && <div role="status" className="mb-3 flex items-start gap-3 rounded-2xl bg-amber-100 px-4 py-3 text-sm text-amber-950"><TriangleAlert className="mt-0.5 size-5 shrink-0" />{notice}</div>}
+        {notice && <Notice tone="warn" compact className="mb-3">{notice}</Notice>}
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void sendTyped(); }}>
           <input ref={field} className="field" autoFocus maxLength={1000} value={text} placeholder={t("placeholder")} aria-label={t("placeholder")} onChange={(e) => setText(e.target.value)} />
           <button className="btn shrink-0" aria-label={t("send")} disabled={busy || !text.trim()}><Send className="size-5" /></button></form>
@@ -143,7 +144,7 @@ export function Chat({ initial, voice, aiConfigured, liveModel }: { initial: Int
           <div className="grid min-h-16 w-full max-w-xl place-items-center">{live.caption && <div className="w-full animate-rise rounded-2xl bg-white/10 px-5 py-3 text-lg">{live.caption}</div>}</div>
         </div>
 
-        {notice && <div role="status" className="mb-4 flex items-start gap-3 rounded-2xl bg-amber-100 px-4 py-3 text-sm text-amber-950"><TriangleAlert className="mt-0.5 size-5 shrink-0" />{notice}</div>}
+        {notice && <Notice tone="warn" compact className="mb-4">{notice}</Notice>}
         {typing && <form className="mb-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); void sendTyped(); }}>
           <input className="field text-ink" autoFocus maxLength={1000} value={text} placeholder={t("placeholder")} aria-label={t("placeholder")} onChange={(e) => setText(e.target.value)} />
           <button className="btn shrink-0 !bg-emerald-400 !text-night" aria-label={t("send")} disabled={busy || !text.trim()}>{busy ? <LoaderCircle className="size-5 animate-spin" /> : <Send className="size-5" />}</button>

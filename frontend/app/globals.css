@@ -25,6 +25,9 @@
 @keyframes ring { from { transform: scale(0.9); opacity: 0.5; } to { transform: scale(1.75); opacity: 0; } }
 @keyframes bar { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes pop { from { opacity: 0; transform: translateY(16px) scale(0.98); } }
+.pop-in { animation: pop 0.18s ease-out; }
+.notice { animation: rise 0.2s ease-out; }
 
 /* Bangla marks above and below the line need more room than Latin. */
 body { background: var(--color-canvas); color: var(--color-ink); font-family: var(--font-sans); line-height: 1.7; }

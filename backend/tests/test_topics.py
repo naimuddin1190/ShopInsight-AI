@@ -196,3 +196,23 @@ def test_admin_deletes_people(person):
     other = person()
     assert other.post(f"{P}/users/{ids['keep'][0]}/delete", json={}).status_code == 403
     a.__exit__(None, None, None)
+
+
+def test_insights(person):
+    """Analytics count only stored interviews, cover all 64 districts, and stay with the researcher."""
+    a = admin_client()
+    u = person()
+    before = a.get(P + "/insights?days=30").json()
+    start(u, shop_name="I-1", district="coxsbazar")
+    r = a.get(P + "/insights?days=30").json()
+    assert r["kpi"]["interviews"]["now"] == before["kpi"]["interviews"]["now"] + 1
+    assert len(r["districts"]) == 65 and len(r["divisions"]) == 8
+    cox = next(d for d in r["districts"] if d["key"] == "coxsbazar")
+    assert cox["division"] == "chattogram" and cox["interviews"] >= 1
+    assert sum(x["started"] for x in r["series"]) == r["kpi"]["interviews"]["now"]
+    assert len(r["hours"]) == 24
+    assert a.get(P + "/insights?days=0").json()["days"] == 0
+    assert u.get(P + "/insights").status_code == 403
+    meta = a.get(P + "/meta").json()
+    assert len([d for d in meta["districts"] if d["division"]]) == 64
+    a.__exit__(None, None, None)

@@ -7,7 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useFmt } from "@/components/shell";
 import { KIND_ICON } from "@/components/topic-report";
-import { Loading } from "@/components/ui";
+import { Loading, Notice } from "@/components/ui";
 import { API, type Kind, type Question, type TopicFull } from "@/lib/api";
 
 const KINDS: Kind[] = ["text", "choice", "multi", "yesno", "amount", "taka"];
@@ -141,7 +141,7 @@ function Editor({ topic }: { topic: TopicFull | null }) {
       </section>
 
       <div className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-10 flex lg:bottom-3 flex-wrap items-center gap-3 rounded-3xl border border-line bg-white/95 p-3 shadow-lg backdrop-blur sm:p-4">
-        {problem ? <p role="alert" className="mr-auto text-sm font-medium text-red-700">{problem}</p> : <p className="mr-auto text-sm text-muted">{t("saveNote")}</p>}
+        {problem ? <Notice tone="error" compact className="mr-auto">{problem}</Notice> : <p className="mr-auto text-sm text-muted">{t("saveNote")}</p>}
         <Link className="btn-ghost" href="/admin/topics">{t("cancel")}</Link>
         <button className="btn" data-save disabled={busy !== null} onClick={() => void save()}>{busy === "save" ? <LoaderCircle className="size-4 animate-spin" /> : <Check className="size-4" />}{t("save")}</button>
       </div>

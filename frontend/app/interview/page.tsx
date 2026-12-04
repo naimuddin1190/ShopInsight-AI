@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import { Chat } from "@/components/chat";
 import { useSession } from "@/components/session";
 import { useFmt } from "@/components/shell";
-import { Loading, useLoad } from "@/components/ui";
+import { DistrictOptions } from "@/components/districts";
+import { Loading, Notice, useLoad } from "@/components/ui";
 import { call, pick, type Interview, type Mode, type Topic, type Voice } from "@/lib/api";
 
 export default function Page() {
@@ -109,7 +110,7 @@ function Wizard({ topics, first }: { topics: Topic[]; first: string | null }) {
             <input className="field" autoFocus required maxLength={120} placeholder={shop ? t("shopEg") : t("whoEg")} value={f.shop_name} onChange={(e) => set({ shop_name: e.target.value })} />
             <span className="mt-1 block text-xs text-muted">{shop ? t("shopHint") : t("whoHint")}</span></label>
           <label className="block"><span className="mb-1.5 block font-semibold">{t("district")}</span>
-            <select className="field" value={f.district} onChange={(e) => set({ district: e.target.value })}>{meta.districts.map((d) => <option key={d.key} value={d.key}>{d[locale]}</option>)}</select></label></form>}
+            <select className="field" value={f.district} onChange={(e) => set({ district: e.target.value })}><DistrictOptions meta={meta} locale={locale} /></select></label></form>}
 
         {step === "consent" && <div className="space-y-3">
           {check("is_adult", t("adult"), "", UserCheck, true)}
@@ -117,7 +118,7 @@ function Wizard({ topics, first }: { topics: Topic[]; first: string | null }) {
           {check("allow_ai", t("cAi"), meta.ai_configured ? t("cAiSub") + (f.mode === "voice" ? " " + t("cAiNeed") : "") : t("cAiOff"), Sparkles, false, !meta.ai_configured)}
         </div>}
 
-        {error && <p role="alert" className="mt-5 rounded-2xl bg-red-50 p-4 text-red-800">{error}</p>}
+        {error && <Notice tone="error" className="mt-5">{error}</Notice>}
         {step !== steps[0] && <div className="mt-8 flex gap-3">
           <button className="btn-ghost !px-4 sm:!px-5" onClick={() => setStep(steps[at - 1])}><ArrowLeft className="size-4" />{t("prev")}</button>
           {step === "consent"

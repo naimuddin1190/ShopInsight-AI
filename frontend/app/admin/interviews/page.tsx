@@ -9,6 +9,7 @@ import { useSample } from "@/components/admin";
 import { useWords } from "@/components/answers";
 import { useSession } from "@/components/session";
 import { useFmt } from "@/components/shell";
+import { DistrictOptions } from "@/components/districts";
 import { Badge, Loading, StatusBadge, useLoad } from "@/components/ui";
 import { API, pick, type Row, type TopicFull } from "@/lib/api";
 
@@ -23,7 +24,8 @@ export default function Interviews() {
   const { label } = useWords();
   const sample = useSample();
   const [typed, setTyped] = useState("");
-  const [f, setF] = useState({ q: "", status: "", district: "", topic: useSearchParams().get("topic") ?? "", page: 0 });
+  const sp = useSearchParams();
+  const [f, setF] = useState({ q: "", status: sp.get("status") ?? "", district: sp.get("district") ?? "", topic: sp.get("topic") ?? "", page: 0 });
   const { data: topics } = useLoad<TopicFull[]>("/topics");
   useEffect(() => {
     const id = setTimeout(() => setF((old) => (old.q === typed ? old : { ...old, q: typed, page: 0 })), 300);
@@ -37,7 +39,7 @@ export default function Interviews() {
     <div className="space-y-4">
       <div className="flex flex-wrap gap-3">
         <label className="relative min-w-0 flex-1 basis-64"><Search className="absolute left-4 top-1/2 size-5 -translate-y-1/2 text-muted" /><input className="field !pl-12" type="search" placeholder={t("search")} aria-label={t("search")} value={typed} onChange={(e) => setTyped(e.target.value)} /></label>
-        <select className="field !w-auto" aria-label={td("locations")} value={f.district} onChange={(e) => setF({ ...f, district: e.target.value, page: 0 })}><option value="">{t("anyDistrict")}</option>{meta.districts.map((d) => <option key={d.key} value={d.key}>{d[locale]}</option>)}</select>
+        <select className="field !w-auto" aria-label={td("locations")} value={f.district} onChange={(e) => setF({ ...f, district: e.target.value, page: 0 })}><option value="">{t("anyDistrict")}</option><DistrictOptions meta={meta} locale={locale} /></select>
         <select className="field !w-auto" aria-label={t("topics")} value={f.topic} onChange={(e) => setF({ ...f, topic: e.target.value, page: 0 })}><option value="">{t("anyTopic")}</option>{topics?.map((x) => <option key={x.id} value={x.id}>{pick(x, locale, "title_")}</option>)}</select>
         <a className="btn-ghost" href={`${API}/reports/interviews.xlsx?include_sample=${sample}&topic=${f.topic || "shop"}`}><FileSpreadsheet className="size-4 text-[#1d6f42]" />Excel</a><a className="btn-ghost" href={`${API}/reports/interviews.csv?include_sample=${sample}&topic=${f.topic || "shop"}`}><Download className="size-4" />{t("csvAll")}</a>
       </div>

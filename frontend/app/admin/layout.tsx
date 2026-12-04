@@ -1,15 +1,15 @@
 "use client";
 
-import { ClipboardCheck, FlaskConical, Layers, LayoutDashboard, MessagesSquare, Settings2, Users, type LucideIcon } from "lucide-react";
+import { ChartPie, ClipboardCheck, FlaskConical, Layers, LayoutDashboard, MessagesSquare, Settings2, Users, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { SampleContext } from "@/components/admin";
-import { AdminOnly } from "@/components/ui";
+import { AdminOnly, Notice } from "@/components/ui";
 
-const TABS: [string, "overview" | "topics" | "interviews" | "people" | "review" | "system", LucideIcon][] = [
-  ["/admin", "overview", LayoutDashboard], ["/admin/topics", "topics", Layers], ["/admin/interviews", "interviews", MessagesSquare],
+const TABS: [string, "overview" | "analytics" | "topics" | "interviews" | "people" | "review" | "system", LucideIcon][] = [
+  ["/admin", "overview", LayoutDashboard], ["/admin/analytics", "analytics", ChartPie], ["/admin/topics", "topics", Layers], ["/admin/interviews", "interviews", MessagesSquare],
   ["/admin/users", "people", Users], ["/admin/review", "review", ClipboardCheck], ["/admin/system", "system", Settings2],
 ];
 
@@ -39,7 +39,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             <div className="mr-auto"><p className="eyebrow">{t("title")}</p><h1 className="text-2xl font-bold sm:text-3xl">{current ? t(current[1]) : t("title")}</h1></div>
             <label className="btn-ghost no-print lg:hidden"><input type="checkbox" className="size-4 accent-brand" checked={sample} onChange={(e) => setSample(e.target.checked)} />{td("sample")}</label>
           </div>
-          {sample && <div role="note" className="flex items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 font-medium text-amber-950"><FlaskConical className="size-5 shrink-0" />{td("sampleBanner")}</div>}
+          {sample && <Notice tone="warn" icon={FlaskConical} title={td("sampleBanner")} />}
           <SampleContext value={sample}>{children}</SampleContext>
         </div>
       </div>

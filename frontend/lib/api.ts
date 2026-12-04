@@ -19,7 +19,7 @@ export type Interview = Base & { topic: TopicBrief; reply_language: string; allo
 export type Detail = Interview & { answers: Answer[]; person?: Person; consents?: { kind: string; granted: boolean; created_at: string }[]; flags?: Flag[] };
 export type Row = Base & { person?: Person; review?: number; topic?: { title_bn: string; title_en: string; builtin: boolean } };
 export type Label = { bn: string; en: string };
-export type Meta = { ai_configured: boolean; live: boolean; districts: (Label & { key: string })[]; labels: Record<string, Label> };
+export type Meta = { ai_configured: boolean; live: boolean; districts: (Label & { key: string; division: string })[]; divisions: (Label & { key: string })[]; labels: Record<string, Label> };
 export type Count = { key: string; shops: number };
 export type Analytics = {
   overview: { interviews: number; completed: number; open: number; declined: number; shops: number; locations: number; completeness: number | null; review: number };
@@ -70,3 +70,18 @@ export async function call<T>(path: string, body?: unknown): Promise<T> {
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
 }
+
+type Change = { now: number; prev: number };
+export type Insights = {
+  days: number; start: string | null; today: string; monthly: boolean;
+  kpi: { interviews: Change; completed: Change; people: Change; new_users: Change; districts: Change; rate: { now: number | null; prev: number | null } };
+  series: { key: string; started: number; completed: number }[];
+  topics: { id: string; title_bn: string; title_en: string; interviews: number; completed: number; last: string }[];
+  districts: { key: string; division: string; interviews: number; completed: number }[];
+  divisions: { key: string; interviews: number }[];
+  status: { key: string; n: number }[]; modes: { key: string; n: number }[]; languages: { key: string; n: number }[];
+  hours: number[];
+  people: { id: string; name: string; interviews: number; completed: number }[];
+  attention: { review: number; stalled_count: number; stalled: { id: string; shop_name: string; district: string; topic_id: string; started_at: string }[];
+    small: { id: string; title_bn: string; title_en: string; completed: number }[] };
+};

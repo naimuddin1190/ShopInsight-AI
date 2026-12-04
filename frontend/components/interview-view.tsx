@@ -11,7 +11,7 @@ import { ExportBar, ReportHead } from "./export";
 import { PersonReport } from "./person-report";
 import { useSession } from "./session";
 import { useFmt } from "./shell";
-import { Badge, Loading, StatusBadge, useLoad } from "./ui";
+import { Badge, Loading, Notice, StatusBadge, useConfirm, useLoad } from "./ui";
 
 const SECTIONS: [string, LucideIcon][] = [["shop", Store], ["sales", Users], ["market", TrendingUp], ["payment", CreditCard], ["problems", CircleAlert]];
 
@@ -31,6 +31,7 @@ export function InterviewView({ id, embedded = false }: { id: string; embedded?:
   const { data: d, error, reload } = useLoad<Detail>(`/interviews/${encodeURIComponent(id)}`);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const { confirm, dialog } = useConfirm();
   if (!d) return <Loading error={error} retry={reload} />;
 
   const admin = me.role === "admin";
@@ -61,6 +62,7 @@ export function InterviewView({ id, embedded = false }: { id: string; embedded?:
 
   return (
     <article ref={box} className="space-y-5">
+      {dialog}
       <ReportHead title="" sub={topicTitle} />
       <header data-block className="card">
         <div className="flex flex-wrap items-start gap-4">
@@ -83,13 +85,13 @@ export function InterviewView({ id, embedded = false }: { id: string; embedded?:
           <div className="no-print flex flex-wrap gap-2">
             {open && <Link className="btn !py-2.5" href={`/interview?id=${d.id}`}><Play className="size-4" />{t("continue")}</Link>}
             {admin && !d.is_sample && <button className="btn-ghost" disabled={busy} onClick={() => void act(`/interviews/${d.id}/exclude`, { excluded: !d.excluded })}><FlaskConical className="size-4" />{d.excluded ? t("include") : t("exclude")}</button>}
-            {admin && !d.is_sample && <button data-del-iv className="btn-ghost !text-red-700 hover:!border-red-200 hover:!bg-red-50" disabled={busy} onClick={() => { if (window.confirm(t("deleteAsk"))) void act(`/interviews/${d.id}/delete`, {}, () => router.replace("/admin/interviews")); }}><Trash2 className="size-4" />{t("delete")}</button>}
+            {admin && !d.is_sample && <button data-del-iv className="btn-ghost !text-red-700 hover:!border-red-200 hover:!bg-red-50" disabled={busy} onClick={async () => { if (await confirm({ title: t("deleteTitle"), body: t("deleteAsk"), ok: t("delete"), danger: true })) void act(`/interviews/${d.id}/delete`, {}, () => router.replace("/admin/interviews")); }}><Trash2 className="size-4" />{t("delete")}</button>}
             {!embedded && (admin ? <ExportBar target={box} name={`${d.shop_name} - ${topicTitle}`} summary={summary} doc={<PersonReport d={d} />} /> : <button className="btn-ghost" onClick={() => window.print()}><Printer className="size-4" />{t("print")}</button>)}
           </div>
         </div>
-        {d.excluded && <p className="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-950">{t("excludedNote")}</p>}
-        {failed && <p role="alert" className="mt-4 rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-800">{ta("error")}</p>}
-        {d.flags?.filter((f) => f.decision === null).map((f) => <div key={f.id} className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-950"><span className="mr-auto"><b>{t("flag")}:</b> {tr(f.rule as "extraction")}</span><Decide busy={busy} on={(x) => decide(f.id, x)} /></div>)}
+        {d.excluded && <Notice tone="warn" compact icon={FlaskConical} className="mt-4">{t("excludedNote")}</Notice>}
+        {failed && <Notice tone="error" compact className="mt-4" onClose={() => setFailed(false)}>{ta("error")}</Notice>}
+        {d.flags?.filter((f) => f.decision === null).map((f) => <Notice key={f.id} tone="warn" compact className="mt-4" title={t("flag")} action={<Decide busy={busy} on={(x) => decide(f.id, x)} />}>{tr(f.rule as "extraction")}</Notice>)}
       </header>
 
       {!shop && <section data-block className="card"><Title Icon={ListOrdered}>{t("answers")}</Title><dl className="divide-y divide-line">{d.answers.map((a, i) => <Line key={a.slot} a={a} name={`${n(i + 1)}. ${a.question}`} {...doubt} />)}</dl></section>}
@@ -173,7 +175,7 @@ function Doubt({ a, what, busy, admin, decide }: { a: Answer; what?: string } & 
   if (a.status !== "needs_review") return null;
   const open = a.reviews.filter((r) => r.decision === null);
   return <div className="mt-2 space-y-2">{!admin || !open.length ? <Badge tone="warn"><TriangleAlert className="size-3.5" />{t("needs_review")}</Badge>
-    : open.map((r) => <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-2xl bg-amber-50 px-3 py-2 text-sm text-amber-950"><span className="mr-auto flex items-center gap-2"><TriangleAlert className="size-4 shrink-0" />{what && <b>{what}:</b>}{reason(r.rule)}</span><Decide busy={busy} on={(x) => decide(r.id, x)} /></div>)}</div>;
+    : open.map((r) => <Notice key={r.id} tone="warn" compact title={what || undefined} action={<Decide busy={busy} on={(x) => decide(r.id, x)} />}>{reason(r.rule)}</Notice>)}</div>;
 }
 
 function Line({ a, name, ...act }: { a: Answer; name: string } & Act) {

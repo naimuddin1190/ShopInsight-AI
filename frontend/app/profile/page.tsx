@@ -8,7 +8,7 @@ import { GoogleButton } from "@/components/google";
 import { PasswordField } from "@/components/password";
 import { useSession } from "@/components/session";
 import { leave, useFmt } from "@/components/shell";
-import { Loading, useLoad } from "@/components/ui";
+import { Loading, Notice, useLoad } from "@/components/ui";
 import { call, photoUrl, type Profile } from "@/lib/api";
 
 /** Square, small and without the camera's hidden data such as location. */
@@ -131,7 +131,7 @@ function Confirm({ text, onDone }: { text: string; onDone: () => void }) {
   const [error, setError] = useState<string | null>(null);
   return (
     <div className="space-y-3 rounded-2xl bg-canvas p-4"><p className="text-sm">{text}</p>
-      {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+      {error && <Notice tone="error" compact>{error}</Notice>}
       {google ? <div className="max-w-sm"><GoogleButton clientId={google} onBlocked={() => setError(t("googleBlocked"))} onToken={(credential) => { setError(null); call("/profile/confirm", { credential }).then(onDone).catch((e: Error) => setError(e.message === "409" ? t("otherAccount") : t("failed"))); }} /></div> : <p className="text-sm text-muted">{t("googleOff")}</p>}
     </div>
   );
@@ -169,7 +169,7 @@ function Password({ d, changed, reload }: { d: Profile; changed: (x: string) => 
           {byCurrent && <PasswordField label={t("pwCurrent")} value={f.current} autoComplete="current-password" onChange={(current) => setF({ ...f, current })} />}
           <PasswordField label={t("pwNew")} value={f.next} autoComplete="new-password" minLength={8} hint={t("pwHint")} onChange={(next) => setF({ ...f, next })} />
           <PasswordField label={t("pwAgain")} value={f.again} autoComplete="new-password" onChange={(again) => setF({ ...f, again })} />
-          {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-2.5 text-sm text-red-800">{error}</p>}
+          {error && <Notice tone="error" compact>{error}</Notice>}
           <div className="flex flex-wrap items-center gap-4"><button className="btn" disabled={busy || f.next.length < 8 || !f.again}>{busy && <LoaderCircle className="size-5 animate-spin" />}{t("save")}</button>
             {byCurrent && <button type="button" className="text-sm text-brand underline-offset-4 hover:underline" onClick={() => { setForgot(true); setError(null); }}>{t("pwForgot")}</button>}</div>
         </form>}
@@ -188,7 +188,7 @@ function Remove({ d, reload }: { d: Profile; reload: () => void }) {
         : !d.fresh ? <div className="space-y-3"><Confirm text={t("delConfirm")} onDone={reload} /><button className="btn-ghost" onClick={() => setOpen(false)}>{t("cancel")}</button></div>
         : <div className="space-y-4">
           <label className="flex items-start gap-3"><input type="checkbox" className="mt-1.5 size-5 shrink-0 accent-red-700" checked={sure} onChange={(e) => setSure(e.target.checked)} /><span>{t("delSure")}</span></label>
-          {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+          {error && <Notice tone="error" compact>{error}</Notice>}
           <div className="flex gap-3"><button className="btn !bg-red-700 hover:!bg-red-800" disabled={!sure} onClick={() => call("/profile/delete", {}).then(() => leave()).catch((e: Error) => { if (e.message === "403") reload(); else setError(t("failed")); })}>{t("delGo")}</button><button className="btn-ghost" onClick={() => { setOpen(false); setSure(false); }}>{t("cancel")}</button></div>
         </div>}
     </Box>

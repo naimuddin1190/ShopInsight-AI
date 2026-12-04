@@ -10,6 +10,7 @@ import { GoogleButton } from "./google";
 import { InstallButton } from "./install";
 import { PasswordField } from "./password";
 import { SessionContext } from "./session";
+import { Notice } from "./ui";
 import { LangSwitch, Logo } from "./shell";
 
 type State = { kind: "loading" | "out" | "down" } | { kind: "in"; me: Me; meta: Meta; google: string };
@@ -60,7 +61,7 @@ function Welcome({ state, onRetry, onIn }: { state: "loading" | "out" | "down"; 
       </section>
       <section className="grid place-items-center bg-white p-6 sm:p-10">
         {state === "loading" ? <div role="status" className="max-w-xs text-center text-muted"><LoaderCircle className="mx-auto mb-3 size-8 animate-spin text-brand" />{t("waking")}</div>
-          : state === "down" ? <div role="alert" className="max-w-xs text-center"><p className="mb-4">{ta("error")}</p><button className="btn" onClick={onRetry}>{ta("retry")}</button></div>
+          : state === "down" ? <Notice tone="error" className="max-w-sm" title={ta("errorTitle")} action={<button className="btn !py-2 text-sm" onClick={onRetry}>{ta("retry")}</button>}>{ta("error")}</Notice>
           : <Login onIn={onIn} />}
       </section>
     </div>
@@ -94,7 +95,7 @@ function Login({ onIn }: { onIn: (to?: string) => Promise<void> }) {
     <div className="w-full max-w-sm space-y-6">
       <div className="grid size-14 place-items-center rounded-2xl bg-brand-soft text-brand"><Icon className="size-6" /></div>
       <div><h2 className="text-3xl font-bold">{admin ? t("adminTitle") : view === "forgot" ? t("forgotTitle") : t("title")}</h2><p className="mt-1 text-muted">{admin ? t("adminSub") : view === "forgot" ? t("forgotSub") : t("sub")}</p></div>
-      {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-2.5 text-sm text-red-800">{error}</p>}
+      {error && <Notice tone="error" compact>{error}</Notice>}
       {admin ? (
         <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); void send("login", { password }, { 401: t("wrong"), 429: t("many"), 503: t("notSet") }); }}>
           <PasswordField label={t("password")} value={password} autoComplete="current-password" onChange={setPassword} />
@@ -104,7 +105,7 @@ function Login({ onIn }: { onIn: (to?: string) => Promise<void> }) {
         : cfg.google_client_id ? <div className="space-y-4">
           <GoogleButton clientId={cfg.google_client_id} onBlocked={() => setError(t("googleBlocked"))} onToken={(credential) => void send("google", { credential }, { 401: t("googleFail"), 403: t("googleFail") }, view === "forgot" ? "/profile#password" : undefined)} />
           <p className="text-sm text-muted">{t("agree")} <Link href="/privacy" className="text-brand underline underline-offset-4">{ta("privacy")}</Link></p></div>
-          : <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950">{t("googleOff")}</p>}
+          : <Notice tone="info" compact>{t("googleOff")}</Notice>}
       {view === "start" && cfg && !busy && <>
         <div className="flex items-center gap-3 text-sm text-muted"><span className="h-px flex-1 bg-line" />{t("or")}<span className="h-px flex-1 bg-line" /></div>
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void send("password", { email, password }, { 401: t("wrongPair"), 403: t("adminGoogle"), 422: t("wrongPair"), 429: t("tooMany") }); }}>

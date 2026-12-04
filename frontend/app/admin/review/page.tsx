@@ -8,7 +8,7 @@ import { useSample } from "@/components/admin";
 import { useWords } from "@/components/answers";
 import { useReason } from "@/components/interview-view";
 import { useFmt } from "@/components/shell";
-import { Loading, useLoad } from "@/components/ui";
+import { Loading, Notice, useLoad } from "@/components/ui";
 import { call, type Review } from "@/lib/api";
 
 export default function ReviewPage() {
@@ -32,7 +32,7 @@ export default function ReviewPage() {
   return (
     <div className="space-y-4">
       <p className="max-w-3xl text-muted">{t("reviewSub")}</p>
-      {failed && <p role="alert" className="rounded-2xl bg-red-50 p-4 text-red-800">{ta("error")}</p>}
+      {failed && <Notice tone="error">{ta("error")}</Notice>}
       {!data.length ? <div className="card grid place-items-center gap-3 py-14 text-muted"><CircleCheck className="size-10 text-brand" />{td("noReview")}</div>
         : <ul className="grid gap-4 lg:grid-cols-2">{data.map((r) => {
           const gap = r.rule === "purchase_above_selling" ? r.detail.split(" > ").map(Number) : null;

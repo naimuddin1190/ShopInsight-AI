@@ -1,6 +1,6 @@
 "use client";
 
-import { ClipboardCheck, Ellipsis, Layers, LayoutDashboard, ListChecks, LogOut, MessagesSquare, Mic, Settings2, UserRound, Users, X, type LucideIcon } from "lucide-react";
+import { ChartPie, ClipboardCheck, Ellipsis, Layers, LayoutDashboard, ListChecks, LogOut, MessagesSquare, Mic, Settings2, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { NextIntlClientProvider, useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -67,7 +67,7 @@ function BottomNav() {
     ? [["/admin", ta("overview"), LayoutDashboard], ["/admin/topics", ta("topics"), Layers], ["/admin/interviews", ta("interviews"), MessagesSquare], ["/admin/users", ta("people"), Users]]
     : [["/", t("home"), ListChecks], ["/interview", t("start"), Mic], ["/profile", t("profileShort"), UserRound]];
   const here = (href: string) => (href === "/" ? path === "/" || path.startsWith("/interviews/") : href === "/admin" ? path === "/admin" : path.startsWith(href) || (href === "/admin/interviews" && path.startsWith("/interviews/")));
-  const extra: [string, string, LucideIcon][] = [["/admin/review", ta("review"), ClipboardCheck], ["/admin/system", ta("system"), Settings2], ["/interview", t("start"), Mic], ["/profile", t("profile"), UserRound]];
+  const extra: [string, string, LucideIcon][] = [["/admin/analytics", ta("analytics"), ChartPie], ["/admin/review", ta("review"), ClipboardCheck], ["/admin/system", ta("system"), Settings2], ["/interview", t("start"), Mic], ["/profile", t("profile"), UserRound]];
   const cell = "flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-2xl px-1 py-1.5 text-[0.7rem] font-semibold leading-tight transition";
   return (
     <>

@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { call, photoUrl, type Account } from "@/lib/api";
 import { Avatar } from "./avatar";
-import { Loading, useLoad } from "./ui";
+import { Loading, Notice, useLoad } from "./ui";
 
 /** Choose who answers a topic, from the topic itself: tick people, save once. */
 export function AssignPeople({ topic, title, onDone, className = "btn-ghost" }: { topic: string; title: string; onDone?: () => void; className?: string }) {
@@ -67,7 +67,7 @@ function Dialog({ topic, title, onClose }: { topic: string; title: string; onClo
           })}</ul>
           <div className="space-y-3 border-t border-line p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
             <p className="text-xs text-muted">{t("note")}</p>
-            {failed && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800">{ta("error")}</p>}
+            {failed && <Notice tone="error" compact>{ta("error")}</Notice>}
             <div className="flex gap-2"><button className="btn-ghost flex-1" onClick={() => onClose(false)}>{t("cancel")}</button><button data-assign-save className="btn flex-[2]" disabled={busy} onClick={() => void save()}>{busy && <LoaderCircle className="size-4 animate-spin" />}{t("save")}</button></div>
           </div></>}
       </div>

@@ -24,6 +24,7 @@ from pipeline import etl
 from . import auth
 from . import catalog as c
 from . import engine as eng
+from . import insights
 from . import live
 from . import profile as profiles
 from . import topics as tp
@@ -46,6 +47,7 @@ app.include_router(auth.router)
 app.include_router(profiles.router)  # each route checks the person itself
 app.include_router(tp.mine)
 app.include_router(tp.admin)
+app.include_router(insights.router)
 # Every data route goes on one of these two, so none can be left unprotected.
 api = APIRouter(dependencies=[Depends(require)])  # signed-in people, each limited to their own interviews
 admin = APIRouter(dependencies=[Depends(require_admin)])  # the researcher only
@@ -132,7 +134,8 @@ def day_ago() -> str:
 @api.get(P + "/meta")
 def meta():
     return {"ai_configured": bool(os.getenv("GEMINI_API_KEY")), "live": live.available(),
-            "districts": [{"key": k, "bn": v[0], "en": v[1]} for k, v in c.DISTRICTS.items()],
+            "districts": [{"key": k, "bn": v[0], "en": v[1], "division": c.DIVISION_OF.get(k, "")} for k, v in c.DISTRICTS.items()],
+            "divisions": [{"key": k, "bn": v[0], "en": v[1]} for k, v in c.DIVISIONS.items()],
             "labels": LABELS}
 
 

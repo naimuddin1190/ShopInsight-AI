@@ -10,7 +10,7 @@ import { useWords } from "@/components/answers";
 import { ExportBar, ReportHead } from "@/components/export";
 import { UserDoc } from "@/components/person-report";
 import { useFmt } from "@/components/shell";
-import { Badge, Loading, StatusBadge, useLoad } from "@/components/ui";
+import { Badge, Loading, Notice, StatusBadge, useConfirm, useLoad } from "@/components/ui";
 import { call, photoUrl, pick, type TopicFull, type UserReport } from "@/lib/api";
 
 /** One account: who they are, what they may answer, and every interview they gave. */
@@ -26,6 +26,7 @@ export default function UserView() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const { confirm, dialog } = useConfirm();
   const [removing, setRemoving] = useState<"keep" | "delete" | null>(params.has("delete") ? "keep" : null);
   const { data: topics } = useLoad<TopicFull[]>("/topics");
   const { data: r, error, reload } = useLoad<UserReport>(`/users/${encodeURIComponent(id)}/report`);
@@ -54,6 +55,7 @@ export default function UserView() {
 
   return (
     <div ref={box} className="space-y-5">
+      {dialog}
       <Link href="/admin/users" className="no-print inline-flex items-center gap-2 text-sm font-medium text-muted hover:text-brand"><ArrowLeft className="size-4" />{t("back")}</Link>
       <ReportHead title={u.name} sub={u.email} />
       <section data-block className="card">
@@ -79,7 +81,7 @@ export default function UserView() {
               <span className="min-w-0 flex-1"><b className="block truncate">{i.shop_name}</b><span className="flex items-center gap-1 truncate text-xs text-brand"><Layers className="size-3 shrink-0" />{title(i.topic)}</span><span className="text-xs text-muted">{label(i.district)} · {date(i.started_at)}</span></span>
               <span className="flex shrink-0 flex-col items-end gap-1"><StatusBadge status={i.status} /><span className="text-xs tabular-nums text-muted">{n(i.progress.resolved)} / {n(i.progress.total)}</span></span>
               <ChevronRight className="no-print size-4 shrink-0 text-muted" />
-            </Link>{!i.is_sample && <button data-del-iv className="no-print mr-3 grid size-9 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-red-50 hover:text-red-700" aria-label={`${t("delIv")}: ${i.shop_name}`} title={t("delIv")} disabled={busy} onClick={() => { if (window.confirm(t("delIvAsk", { name: i.shop_name }))) void dropIv(i.id); }}><Trash2 className="size-4" /></button>}</li>))}</ul>}
+            </Link>{!i.is_sample && <button data-del-iv className="no-print mr-3 grid size-9 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-red-50 hover:text-red-700" aria-label={`${t("delIv")}: ${i.shop_name}`} title={t("delIv")} disabled={busy} onClick={async () => { if (await confirm({ title: t("delIvTitle"), body: t("delIvAsk", { name: i.shop_name }), ok: t("delIv"), danger: true })) void dropIv(i.id); }}><Trash2 className="size-4" /></button>}</li>))}</ul>}
         </section>
         <section data-block className="card">
           <h3 className="mb-3 flex items-center gap-2 font-bold"><Layers className="size-5 text-brand" />{tp("topics")}</h3>
@@ -88,7 +90,7 @@ export default function UserView() {
           <Link href="/admin/users" className="no-print mt-4 inline-flex text-sm font-semibold text-brand">{t("change")}</Link>
         </section>
       </div>
-      {failed && <p role="alert" className="no-print rounded-2xl bg-red-50 p-4 text-sm text-red-800">{failed}</p>}
+      {failed && <Notice tone="error" className="no-print" onClose={() => setFailed(null)}>{failed}</Notice>}
       {!u.is_admin && <section id="delete" className="no-print card border-red-200">
         <h3 className="flex items-center gap-2 font-bold text-red-800"><TriangleAlert className="size-5" />{t("danger")}</h3>
         <p className="mb-4 mt-1 text-sm text-muted">{t("dangerSub")}</p>

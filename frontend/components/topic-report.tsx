@@ -1,13 +1,13 @@
 "use client";
 
-import { AlignLeft, FileSpreadsheet, ArrowRight, Banknote, CircleCheck, CircleDot, ClipboardCheck, Hash, ListChecks, MapPin, Mic, ToggleLeft, TriangleAlert, Users, type LucideIcon } from "lucide-react";
+import { AlignLeft, FileSpreadsheet, ArrowRight, Banknote, CircleCheck, CircleDot, ClipboardCheck, Hash, ListChecks, MapPin, Mic, ToggleLeft, Users, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRef } from "react";
 import { AssignPeople } from "./assign-people";
 import { ExportBar, ReportHead } from "./export";
 import { useFmt } from "./shell";
-import { Loading, useLoad } from "./ui";
+import { Loading, Notice, useLoad } from "./ui";
 import { API, pick, type Kind, type TopicReport } from "@/lib/api";
 
 export const KIND_ICON: Record<Kind, LucideIcon> = { text: AlignLeft, amount: Hash, taka: Banknote, yesno: ToggleLeft, choice: CircleDot, multi: ListChecks };
@@ -59,7 +59,7 @@ export function TopicReportView({ id, sample }: { id: string; sample: boolean })
         </div>
         <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4 [.exporting_&]:mt-0">{tiles.map(([k, v, sub, Icon]) => (
           <div key={k} className="rounded-2xl bg-canvas p-4"><div className="flex items-center gap-2 text-sm text-muted"><Icon className="size-4 text-brand" />{k}</div><div className="mt-1 text-3xl font-bold tabular-nums leading-tight">{v}</div><div className="text-xs text-muted">{sub}</div></div>))}</div>
-        {o.completed > 0 && o.completed < 30 && <p className="mt-4 flex items-start gap-2 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-950"><TriangleAlert className="mt-0.5 size-4 shrink-0" />{t("small", { n: n(o.completed) })}</p>}
+        {o.completed > 0 && o.completed < 30 && <Notice tone="warn" compact className="mt-4">{t("small", { n: n(o.completed) })}</Notice>}
       </section>
 
       {!o.completed ? <div className="card py-12 text-center text-muted">{t("empty")}</div> : <>

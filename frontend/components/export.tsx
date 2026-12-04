@@ -8,6 +8,14 @@ import { Logo, useFmt } from "./shell";
 
 const A4 = { w: 210, h: 297, margin: 12 };
 
+/** A file name every app reads the same way. WhatsApp and some phones garble Bangla letters in file names,
+ * so the name keeps only English letters and digits; the Bangla title stays inside the PDF itself. */
+export function fileName(name: string, kind = "report") {
+  const words = name.normalize("NFKD").replace(/[^A-Za-z0-9]+/g, " ").trim().split(/\s+/).filter(Boolean).slice(0, 6);
+  const day = new Date().toISOString().slice(0, 10);
+  return ["ShopInsight", kind, ...words, day].join("-").slice(0, 90) + ".pdf";
+}
+
 /** Draws the report the way the screen shows it, block by block, so no line is cut between pages. */
 async function makePdf(root: HTMLElement, name: string): Promise<File> {
   const [{ toCanvas }, { jsPDF }] = await Promise.all([import("html-to-image"), import("jspdf")]);
@@ -75,7 +83,7 @@ async function makePdf(root: HTMLElement, name: string): Promise<File> {
       pdf.setTextColor(120);
       pdf.text(`ShopInsight AI  ·  ${i} / ${pages}`, A4.w / 2, A4.h - 6, { align: "center" });
     }
-    return new File([pdf.output("blob")], `${name}.pdf`, { type: "application/pdf" });
+    return new File([pdf.output("blob")], fileName(name), { type: "application/pdf" });
   } finally {
     root.classList.remove("exporting", "export-wide");
   }

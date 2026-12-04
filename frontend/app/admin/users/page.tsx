@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Avatar } from "@/components/avatar";
 import { useFmt } from "@/components/shell";
-import { Badge, Loading, useLoad } from "@/components/ui";
+import { Badge, Loading, Notice, useLoad } from "@/components/ui";
 import { call, photoUrl, pick, type Account, type TopicFull } from "@/lib/api";
 
 const FILTERS = ["all", "gave", "never", "admins"] as const;
@@ -103,7 +103,7 @@ function Person({ u, topics, onSaved }: { u: Account; topics: TopicFull[]; onSav
         <div className="grid gap-2 sm:grid-cols-2">{topics.filter((x) => !x.archived).map((x) => (
           <label key={x.id} className="flex items-center gap-2.5 rounded-xl bg-white px-3 py-2.5 text-sm ring-1 ring-line"><input type="checkbox" className="size-4 accent-brand" checked={edit.includes(x.id)} onChange={(e) => setEdit(e.target.checked ? [...edit, x.id] : edit.filter((y) => y !== x.id))} /><span className="min-w-0 truncate">{pick(x, locale, "title_")}</span></label>))}</div>
         <p className="text-xs text-muted">{t("emptyMeans")}</p>
-        {failed && <p role="alert" className="text-sm text-red-700">{ta("error")}</p>}
+        {failed && <Notice tone="error" compact>{ta("error")}</Notice>}
         <div className="flex gap-2"><button className="btn flex-1 !py-2 sm:flex-none" disabled={busy} onClick={() => void save()}>{busy ? <LoaderCircle className="size-4 animate-spin" /> : <Check className="size-4" />}{t("save")}</button><button className="btn-ghost" onClick={() => setEdit(null)}><X className="size-4" />{t("cancel")}</button></div>
       </div>}
     </li>
