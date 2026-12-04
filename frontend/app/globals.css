@@ -99,16 +99,10 @@ button:not(:disabled), summary, select, label:has(input[type="checkbox"]) { curs
 @keyframes wf-drop { from { top: -8px; } to { top: 100%; } }
 .wf-drop { animation: wf-drop 1.2s linear infinite; }
 
-/* The login scene: icons float, the hologram hums, its rings spread out. */
-@keyframes hb-float { 50% { transform: translateY(-7px); } }
-.hb-float { animation: hb-float 3.2s ease-in-out infinite; }
-@keyframes hb-holo { 50% { opacity: 0.82; } }
-.hb-holo { animation: hb-holo 2.4s ease-in-out infinite; }
-@keyframes hb-ring { from { transform: scale(0.7); opacity: 0.9; } to { transform: scale(1.25); opacity: 0; } }
-.hb-ring { transform-box: fill-box; transform-origin: center; animation: hb-ring 2.4s ease-out infinite; }
-@keyframes hb-scan { from { transform: translateY(0); } to { transform: translateY(260px); } }
-.hb-scan { animation: hb-scan 3s linear infinite; }
-.hb-arc { animation: wf-dash 1.2s linear infinite; }
-@keyframes hb-twinkle { 50% { opacity: 0.2; } }
-.hb-twinkle { animation: hb-twinkle 2.8s ease-in-out infinite; }
-.hb-bar { transform-box: fill-box; transform-origin: bottom; animation: bar 1.6s ease-in-out infinite; }
+/* The login picture: a slow drift, the AI and its icons breathe, lamps flicker. */
+@keyframes hb-zoom { from { transform: scale(1); } to { transform: scale(1.06); } }
+.hb-zoom { transform-origin: 50% 45%; animation: hb-zoom 18s ease-in-out infinite alternate; }
+@keyframes hb-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+.hb-pulse { animation: hb-pulse 2.6s ease-in-out infinite; }
+@keyframes hb-flicker { 0%, 100% { opacity: 0.8; } 40% { opacity: 0.45; } 45% { opacity: 0.9; } 70% { opacity: 0.6; } }
+.hb-flicker { animation: hb-flicker 3.4s ease-in-out infinite; }
