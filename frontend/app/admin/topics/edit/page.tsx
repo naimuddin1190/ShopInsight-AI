@@ -76,7 +76,11 @@ function Editor({ topic }: { topic: TopicFull | null }) {
     const have = written.flatMap((q) => [q.bn, q.en]).map((x) => x.trim()).filter(Boolean).slice(0, 80);
     const r = await send<Omit<Form, "is_default"> & { dropped: number }>("/topic-draft", { title: ai.title, about: ai.about, count, have }, 150_000);
     setBusy(null);
-    if (!r.ok) { setAi((a) => ({ ...a, note: r.status === 503 || r.status === 0 ? t("aiBusy") : reason(r.status, r.detail) })); return; }
+    if (!r.ok) {
+      const why = r.detail.startsWith("ai_unavailable:") ? r.detail.split(":")[1] : "";
+      const note = why === "key" ? t("aiKey") : why === "quota" ? t("aiQuota") : why === "checks" ? t("aiChecks") : r.status === 503 || r.status === 0 ? t("aiBusy") : reason(r.status, r.detail);
+      setAi((a) => ({ ...a, note })); return;
+    }
     const d = r.data;
     setF((o) => ({ ...o, title_bn: o.title_bn || d.title_bn, title_en: o.title_en || d.title_en, intro_bn: o.intro_bn || d.intro_bn, intro_en: o.intro_en || d.intro_en,
       subject_bn: o.subject_bn || d.subject_bn, subject_en: o.subject_en || d.subject_en, questions: [...o.questions.filter((q) => q.bn.trim() || q.en.trim()), ...d.questions].slice(0, 40) }));

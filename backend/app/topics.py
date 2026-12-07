@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import time
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -424,7 +425,7 @@ def check_draft(d: _Draft, have: list[str], count: int) -> tuple[list[dict], int
 @admin.post(P + "/topic-draft")
 def draft(body: DraftIn):
     if not os.getenv("GEMINI_API_KEY"):
-        raise HTTPException(503, "ai_unavailable")
+        raise HTTPException(503, "ai_unavailable:key")
     from google import genai
     from google.genai import types
 
@@ -432,22 +433,34 @@ def draft(body: DraftIn):
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"], http_options=types.HttpOptions(timeout=30_000))
     prompt = DRAFT.format(title=f"<topic>{body.title}</topic>", about=f"<about>{body.about or '-'}</about>",
                           have=f"<have>{' | '.join(have) or '-'}</have>", count=body.count)
-    d = None
-    # A busy model answers 503 often; the next one usually has room. Nothing is saved, so a failure costs only a retry.
+    d, why = None, "busy"
+    # A busy model answers 503 often; another model usually has room. Nothing is saved, so a failure costs only a retry.
+    # The whole try stays under about 100 s, because the website's proxy gives up at 120 s.
     first = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
-    for model in [first, "gemini-3.1-flash-lite", first, "gemini-3.5-flash"]:
+    start = time.monotonic()
+    for i, model in enumerate(dict.fromkeys([first, "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite"])):
+        if time.monotonic() - start > 65:
+            break
+        if i:
+            time.sleep(1.5)
         try:
             resp = client.models.generate_content(model=model, contents=prompt, config=types.GenerateContentConfig(
                 response_mime_type="application/json", response_schema=_Draft, temperature=0.4))
             d = _Draft.model_validate_json(resp.text)
             break
         except Exception as e:  # the researcher can still write the questions by hand
-            log.warning("draft failed on %s: %s %s", model, type(e).__name__, str(e)[:120])
+            code = getattr(e, "code", None)
+            log.warning("draft failed on %s: %s %s %s", model, type(e).__name__, code, str(e)[:160])
+            if code in (401, 403) or "API key" in str(e):
+                why = "key"
+                break  # the key is wrong for every model
+            if code == 429:
+                why = "quota"
     if d is None:
-        raise HTTPException(503, "ai_unavailable")
+        raise HTTPException(503, f"ai_unavailable:{why}")
     qs, dropped = check_draft(d, have, body.count)
     if not qs:
-        raise HTTPException(503, "ai_unavailable")
+        raise HTTPException(503, "ai_unavailable:checks")
     return {"title_bn": d.title_bn[:120], "title_en": d.title_en[:120], "intro_bn": d.intro_bn[:300], "intro_en": d.intro_en[:300],
             "subject_bn": d.subject_bn[:60], "subject_en": d.subject_en[:60], "questions": qs, "dropped": dropped,
             "note": "ai_draft"}  # nothing is saved until the researcher saves it
