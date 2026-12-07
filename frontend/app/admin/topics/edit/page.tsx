@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowLeft, ArrowUp, Check, Lock, LoaderCircle, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Check, Lock, LoaderCircle, Minus, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -15,9 +15,9 @@ type Form = { title_bn: string; title_en: string; intro_bn: string; intro_en: st
 const EMPTY: Form = { title_bn: "", title_en: "", intro_bn: "", intro_en: "", subject_bn: "", subject_en: "", is_default: false, questions: [{ kind: "text", bn: "", en: "", options: [] }] };
 
 /** Sends JSON and keeps the server's reason, which names the question that needs a fix. */
-async function send<T>(path: string, body: unknown): Promise<{ ok: true; data: T } | { ok: false; status: number; detail: string }> {
+async function send<T>(path: string, body: unknown, wait = 45_000): Promise<{ ok: true; data: T } | { ok: false; status: number; detail: string }> {
   try {
-    const r = await fetch(API + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(45_000) });
+    const r = await fetch(API + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(wait) });
     const j = await r.json().catch(() => ({}));
     return r.ok ? { ok: true, data: j as T } : { ok: false, status: r.status, detail: typeof j.detail === "string" ? j.detail : "" };
   } catch { return { ok: false, status: 0, detail: "network" }; }
@@ -43,7 +43,7 @@ function Editor({ topic }: { topic: TopicFull | null }) {
   const [f, setF] = useState<Form>(() => (topic ? { title_bn: topic.title_bn, title_en: topic.title_en, intro_bn: topic.intro_bn, intro_en: topic.intro_en, subject_bn: topic.subject_bn, subject_en: topic.subject_en, is_default: topic.is_default, questions: topic.items } : EMPTY));
   const [busy, setBusy] = useState<"save" | "draft" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [ai, setAi] = useState({ open: !topic, title: "", about: "", count: 8, note: null as string | null });
+  const [ai, setAi] = useState({ open: !topic, title: topic?.title_bn || topic?.title_en || "", about: "", count: 8, note: null as string | null, ok: false });
   const used = (topic?.interviews ?? 0) > 0;
   const lockedQ = new Set(used ? topic!.items.map((q) => q.key) : []);
   const lockedO = new Set(used ? topic!.items.flatMap((q) => q.options.map((o) => o.key)) : []);
@@ -65,14 +65,23 @@ function Editor({ topic }: { topic: TopicFull | null }) {
     if (r.ok) router.push(`/admin?topic=${r.data.id}`);
     else setProblem(reason(r.status, r.detail));
   }
+  // Questions the admin already wrote stay; the AI only adds new ones after them.
+  const written = f.questions.filter((q) => q.bn.trim() || q.en.trim());
+  const room = Math.max(0, 40 - written.length);
+  const count = Math.min(ai.count, room);
+  const [countText, setCountText] = useState("8"); // the box may be empty while the admin types a new number
+  const setCount = (x: number) => { const c = Math.max(1, Math.min(20, Math.round(x) || 1)); setAi((a) => ({ ...a, count: c })); setCountText(String(c)); };
   async function draft() {
-    setBusy("draft"); setAi((a) => ({ ...a, note: null }));
-    const r = await send<Form>("/topic-draft", { title: ai.title, about: ai.about, count: ai.count });
+    setBusy("draft"); setAi((a) => ({ ...a, note: null, ok: false }));
+    const have = written.flatMap((q) => [q.bn, q.en]).map((x) => x.trim()).filter(Boolean).slice(0, 80);
+    const r = await send<Omit<Form, "is_default"> & { dropped: number }>("/topic-draft", { title: ai.title, about: ai.about, count, have }, 150_000);
     setBusy(null);
-    if (!r.ok) { setAi((a) => ({ ...a, note: reason(r.status, r.detail) })); return; }
+    if (!r.ok) { setAi((a) => ({ ...a, note: r.status === 503 || r.status === 0 ? t("aiBusy") : reason(r.status, r.detail) })); return; }
     const d = r.data;
-    setF((o) => ({ ...o, title_bn: d.title_bn, title_en: d.title_en, intro_bn: d.intro_bn, intro_en: d.intro_en, subject_bn: d.subject_bn, subject_en: d.subject_en, questions: d.questions }));
-    setAi((a) => ({ ...a, open: false, note: t("drafted") }));
+    setF((o) => ({ ...o, title_bn: o.title_bn || d.title_bn, title_en: o.title_en || d.title_en, intro_bn: o.intro_bn || d.intro_bn, intro_en: o.intro_en || d.intro_en,
+      subject_bn: o.subject_bn || d.subject_bn, subject_en: o.subject_en || d.subject_en, questions: [...o.questions.filter((q) => q.bn.trim() || q.en.trim()), ...d.questions].slice(0, 40) }));
+    const note = written.length ? t("added", { n: n(d.questions.length) }) : t("drafted");
+    setAi((a) => ({ ...a, open: false, ok: true, note: d.questions.length < count ? `${note} ${t("fewer", { n: n(d.questions.length) })}` : note }));
   }
   const pair = (k: "title" | "intro" | "subject", long = false) => (
     <fieldset className="grid gap-3 md:grid-cols-2"><legend className="mb-1.5 font-semibold">{t(k)}<span className="ml-2 text-xs font-normal text-muted">{t(`${k}Hint`)}</span></legend>
@@ -85,19 +94,27 @@ function Editor({ topic }: { topic: TopicFull | null }) {
     <div className="mx-auto max-w-4xl space-y-5">
       <Link href="/admin/topics" className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-brand"><ArrowLeft className="size-4" />{t("back")}</Link>
 
-      {!topic && <section className="night rounded-3xl p-5 text-white sm:p-7">
+      <section className="night rounded-3xl p-5 text-white sm:p-7">
         <button className="flex w-full items-center gap-3 text-left" onClick={() => setAi((a) => ({ ...a, open: !a.open }))} aria-expanded={ai.open}>
           <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-white/10 ring-1 ring-white/20"><Sparkles className="size-5 text-amber-300" /></span>
-          <span className="flex-1"><b className="block text-lg">{t("aiTitle")}</b><span className="text-sm text-emerald-50/80">{t("aiSub")}</span></span></button>
+          <span className="flex-1"><b className="block text-lg">{t("aiTitle")}</b><span className="text-sm text-emerald-50/80">{written.length ? t("aiSubMore") : t("aiSub")}</span></span></button>
         {ai.open && <form className="mt-5 grid gap-3" onSubmit={(e) => { e.preventDefault(); void draft(); }}>
           <input className="field !border-white/20 !bg-white/10 !text-white placeholder:!text-white/50" required minLength={3} maxLength={120} value={ai.title} placeholder={t("aiTopic")} onChange={(e) => setAi({ ...ai, title: e.target.value })} />
           <textarea className="field min-h-20 !border-white/20 !bg-white/10 !text-white placeholder:!text-white/50" maxLength={600} value={ai.about} placeholder={t("aiAbout")} onChange={(e) => setAi({ ...ai, about: e.target.value })} />
-          <div className="flex flex-wrap items-center gap-3"><label className="flex items-center gap-2 text-sm">{t("aiCount")}<select className="rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-white" value={ai.count} onChange={(e) => setAi({ ...ai, count: Number(e.target.value) })}>{[5, 6, 8, 10, 12, 15].map((x) => <option key={x} value={x} className="text-ink">{n(x)}</option>)}</select></label>
-            <button className="btn !bg-none !bg-emerald-300 !text-night hover:!bg-emerald-200" disabled={busy !== null || ai.title.trim().length < 3}>{busy === "draft" ? <LoaderCircle className="size-4 animate-spin" /> : <Sparkles className="size-4" />}{t("aiGo")}</button></div>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2 text-sm"><label htmlFor="ai-count">{t("aiCount")}</label>
+              <span className="inline-flex items-center rounded-xl border border-white/20 bg-white/10">
+                <button type="button" className="grid size-10 place-items-center rounded-l-xl hover:bg-white/10 disabled:opacity-40" aria-label={t("fewerQ")} disabled={ai.count <= 1} onClick={() => setCount(ai.count - 1)}><Minus className="size-4" /></button>
+                <input id="ai-count" type="number" inputMode="numeric" min={1} max={20} className="w-14 bg-transparent py-2 text-center font-bold text-white [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" value={countText} onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 2); setCountText(v); if (v) setAi((a) => ({ ...a, count: Math.max(1, Math.min(20, Number(v))) })); }} onFocus={(e) => e.target.select()} onBlur={() => setCount(Number(countText))} />
+                <button type="button" className="grid size-10 place-items-center rounded-r-xl hover:bg-white/10 disabled:opacity-40" aria-label={t("moreQ")} disabled={ai.count >= 20} onClick={() => setCount(ai.count + 1)}><Plus className="size-4" /></button>
+              </span><span className="text-xs text-emerald-50/70">{t("aiMax")}</span></div>
+            <button className="btn !bg-none !bg-emerald-300 !text-night hover:!bg-emerald-200" disabled={busy !== null || ai.title.trim().length < 3 || room === 0}>{busy === "draft" ? <LoaderCircle className="size-4 animate-spin" /> : <Sparkles className="size-4" />}{busy === "draft" ? t("aiWorking") : written.length ? t("aiAdd", { n: n(count) }) : t("aiGo")}</button></div>
+          {room === 0 && <p className="text-sm text-amber-200">{t("aiFull")}</p>}
+          {room > 0 && ai.count > room && <p className="text-sm text-amber-200">{t("aiRoom", { n: n(room) })}</p>}
           <p className="text-xs text-emerald-50/70">{t("aiNote")}</p>
         </form>}
-        {ai.note && <p role="status" className="mt-3 text-sm text-amber-200">{ai.note}</p>}
-      </section>}
+        {ai.note && <p role="status" className={`mt-3 text-sm ${ai.ok ? "text-emerald-200" : "text-amber-200"}`}>{ai.note}</p>}
+      </section>
 
       <section className="card space-y-5">
         <h2 className="text-lg font-bold">{t("about")}</h2>

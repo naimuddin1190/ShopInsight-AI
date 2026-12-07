@@ -299,3 +299,22 @@ def test_unsure_is_not_no_and_hints_follow_the_kind(person):
     got = {x["slot"]: x for x in a.get(f"{P}/interviews/{iid}").json()["answers"]}
     assert got["q4"]["status"] == "unknown" and got["q4"]["value"] is None
     a.__exit__(None, None, None)
+
+
+def test_ai_draft_is_checked_before_the_researcher_sees_it():
+    from backend.app.topics import _Draft, check_draft
+    q = lambda kind, bn, en, ob=(), oe=(): {"kind": kind, "bn": bn, "en": en, "options_bn": list(ob), "options_en": list(oe)}
+    d = _Draft.model_validate({"title_bn": "পড়াশোনা", "title_en": "Study", "intro_bn": "", "intro_en": "", "subject_bn": "", "subject_en": "", "questions": [
+        q("amount", "দিনে কত ঘণ্টা পড়েন?", "How many hours a day do you study?"),
+        q("text", "আপনার মোবাইল নম্বর কত?", "What is your mobile number?"),            # private
+        q("text", "What is your favourite subject?", "What is your favourite subject?"),  # bn not in Bangla
+        q("yesno", "আপনি কি লাইব্রেরিতে যান?", "Do you go to the library?"),               # already written
+        q("choice", "কোথায় পড়েন?", "Where do you study?", ["বাসায়"], ["At home"]),          # one option: becomes text
+        q("multi", "কী দিয়ে পড়েন?", "What do you study with?", ["বই", "ল্যাপটপ", "ফোন"], ["Books", "Laptop", "Phone"]),
+        q("taka", "মাসে বইয়ে কত খরচ করেন?", "How much do you spend on books a month?"),
+    ]})
+    qs, dropped = check_draft(d, ["Do you go to the library?"], count=3)
+    assert [x["en"] for x in qs] == ["How many hours a day do you study?", "Where do you study?", "What do you study with?"]
+    assert qs[1]["kind"] == "text" and qs[1]["options"] == []
+    assert qs[2]["kind"] == "multi" and [o["en"] for o in qs[2]["options"]] == ["Books", "Laptop", "Phone"]
+    assert dropped == 3
