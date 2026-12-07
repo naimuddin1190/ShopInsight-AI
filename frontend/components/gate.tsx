@@ -4,7 +4,7 @@ import { ArrowLeft, AudioLines, ChartColumn, ChevronRight, LoaderCircle, LogIn, 
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { API, call, type Me, type Meta } from "@/lib/api";
 import { ChatBanner } from "./chat-banner";
 import { CountryMap } from "./country-map";
@@ -26,22 +26,31 @@ const probe = async (): Promise<State> => {
   } catch (e) { return { kind: (e as Error).message === "401" ? "out" : "down" }; }
 };
 
+/** Was this browser signed in last time? Then, while the server answers, show "opening" instead of a login form. */
+const HINT = "ia-signed-in";
+const noop = () => () => {};
+const remember = (on: boolean) => { try { if (on) localStorage.setItem(HINT, "1"); else localStorage.removeItem(HINT); } catch { /* private mode */ } };
+const wasIn = () => { try { return localStorage.getItem(HINT) === "1"; } catch { return false; } };
+
 export function Gate({ children }: { children: ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const [state, setState] = useState<State>({ kind: "loading" });
-  const refresh = useCallback(() => probe().then(setState), []);
+  const refresh = useCallback(() => probe().then((s) => { if (s.kind !== "down") remember(s.kind === "in"); setState(s); }), []);
+  const returning = useSyncExternalStore(noop, wasIn, () => false);
 
   useEffect(() => {
     void refresh();
-    const out = () => setState({ kind: "out" });
+    const out = () => { remember(false); setState({ kind: "out" }); };
     window.addEventListener("login-required", out);
     return () => window.removeEventListener("login-required", out);
   }, [refresh]);
 
   if (path === "/privacy") return <>{children}</>;
   if (state.kind === "in" && path !== "/login") return <SessionContext value={{ me: state.me, meta: state.meta, google: state.google, refresh }}>{children}</SessionContext>;
-  return <Welcome state={state.kind === "in" ? "out" : state.kind} onRetry={() => { setState({ kind: "loading" }); void refresh(); }}
+  // A new visitor gets the login form at once; the server wakes up behind it while they type.
+  const shown = state.kind === "in" ? "out" : state.kind === "loading" && !returning ? "out" : state.kind;
+  return <Welcome state={shown} onRetry={() => { setState({ kind: "loading" }); void refresh(); }}
     onIn={async (to) => { if (to || path === "/login") router.replace(to ?? "/"); await refresh(); }} />;
 }
 
@@ -77,7 +86,7 @@ function Welcome({ state, onRetry, onIn }: { state: "loading" | "out" | "down"; 
         </section>
         <section id="login" className="grid scroll-mt-[57px] place-items-center bg-white p-6 sm:p-10">
           <div className="w-full max-w-sm">
-            {state === "loading" ? <div role="status" className="text-center text-muted"><LoaderCircle className="mx-auto mb-3 size-8 animate-spin text-brand" />{t("waking")}</div>
+            {state === "loading" ? <div role="status" className="text-center text-muted"><LoaderCircle className="mx-auto mb-3 size-8 animate-spin text-brand" />{t("opening")}</div>
               : state === "down" ? <Notice tone="error" title={ta("errorTitle")} action={<button className="btn !py-2 text-sm" onClick={onRetry}>{ta("retry")}</button>}>{ta("error")}</Notice>
               : <Login onIn={onIn} />}
           </div>
@@ -109,15 +118,17 @@ function Login({ onIn }: { onIn: (to?: string) => Promise<void> }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [slow, setSlow] = useState(false);
   useEffect(() => { call<Config>("/auth/config").then(setCfg).catch(() => setCfg({ google_client_id: "", demo: false })); }, []);
 
   async function send(path: string, body: unknown, messages: Record<number, string>, to?: string) {
     setBusy(true); setError(null);
+    const timer = setTimeout(() => setSlow(true), 4000);
     try {
       const r = await fetch(`${API}/auth/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       if (r.ok) { setPassword(""); await onIn(to); } else setError(messages[r.status] ?? ta("error"));
     } catch { setError(ta("error")); }
-    setBusy(false);
+    clearTimeout(timer); setSlow(false); setBusy(false);
   }
 
   const go = (v: typeof view) => { setView(v); setError(null); setPassword(""); };
@@ -131,13 +142,15 @@ function Login({ onIn }: { onIn: (to?: string) => Promise<void> }) {
         <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); void send("login", { password }, { 401: t("wrong"), 429: t("many"), 503: t("notSet") }); }}>
           <PasswordField label={t("password")} value={password} autoComplete="current-password" onChange={setPassword} />
           <button className="btn w-full" disabled={busy || !password}>{busy && <LoaderCircle className="size-5 animate-spin" />}{t("go")}</button>
+          {busy && slow && <p role="status" className="text-sm text-muted">{t("slow")}</p>}
         </form>
-      ) : !cfg || busy ? <LoaderCircle className="size-6 animate-spin text-brand" />
+      ) : busy ? <div role="status" className="flex items-center gap-3 text-sm text-muted"><LoaderCircle className="size-6 shrink-0 animate-spin text-brand" />{slow && t("slow")}</div>
+        : !cfg ? <div aria-hidden className="h-11 max-w-xs animate-pulse rounded-full bg-canvas ring-1 ring-line" />
         : cfg.google_client_id ? <div className="space-y-4">
           <GoogleButton clientId={cfg.google_client_id} onBlocked={() => setError(t("googleBlocked"))} onToken={(credential) => void send("google", { credential }, { 401: t("googleFail"), 403: t("googleFail") }, view === "forgot" ? "/profile#password" : undefined)} />
           <p className="text-sm text-muted">{t("agree")} <Link href="/privacy" className="text-brand underline underline-offset-4">{ta("privacy")}</Link></p></div>
           : <Notice tone="info" compact>{t("googleOff")}</Notice>}
-      {view === "start" && cfg && !busy && <>
+      {view === "start" && !busy && <>
         <div className="flex items-center gap-3 text-sm text-muted"><span className="h-px flex-1 bg-line" />{t("or")}<span className="h-px flex-1 bg-line" /></div>
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void send("password", { email, password }, { 401: t("wrongPair"), 403: t("adminGoogle"), 422: t("wrongPair"), 429: t("tooMany") }); }}>
           <label className="block"><span className="mb-1.5 block font-medium">{t("email")}</span><input className="field" type="email" autoComplete="username" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} /></label>

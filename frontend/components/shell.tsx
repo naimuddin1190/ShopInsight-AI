@@ -142,6 +142,7 @@ export function LangSwitch({ dark = false, compact = false }: { dark?: boolean; 
 
 export async function leave() {
   await fetch("/api/v1/auth/logout", { method: "POST" }).catch(() => {});
+  try { localStorage.removeItem("ia-signed-in"); } catch { /* private mode */ }
   // eslint-disable-next-line @next/next/no-location-assign-relative-destination
   location.assign("/"); // a full load, so nothing of the previous person stays in memory
 }
