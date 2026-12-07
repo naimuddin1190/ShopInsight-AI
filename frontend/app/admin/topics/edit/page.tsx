@@ -43,7 +43,7 @@ function Editor({ topic }: { topic: TopicFull | null }) {
   const [f, setF] = useState<Form>(() => (topic ? { title_bn: topic.title_bn, title_en: topic.title_en, intro_bn: topic.intro_bn, intro_en: topic.intro_en, subject_bn: topic.subject_bn, subject_en: topic.subject_en, is_default: topic.is_default, questions: topic.items } : EMPTY));
   const [busy, setBusy] = useState<"save" | "draft" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [ai, setAi] = useState({ open: !topic, title: topic?.title_bn || topic?.title_en || "", about: "", count: 8, note: null as string | null, ok: false });
+  const [ai, setAi] = useState({ open: !topic, title: topic?.title_bn || topic?.title_en || "", about: "", count: 8, note: null as string | null, ok: false, why: "" });
   const used = (topic?.interviews ?? 0) > 0;
   const lockedQ = new Set(used ? topic!.items.map((q) => q.key) : []);
   const lockedO = new Set(used ? topic!.items.flatMap((q) => q.options.map((o) => o.key)) : []);
@@ -72,14 +72,15 @@ function Editor({ topic }: { topic: TopicFull | null }) {
   const [countText, setCountText] = useState("8"); // the box may be empty while the admin types a new number
   const setCount = (x: number) => { const c = Math.max(1, Math.min(20, Math.round(x) || 1)); setAi((a) => ({ ...a, count: c })); setCountText(String(c)); };
   async function draft() {
-    setBusy("draft"); setAi((a) => ({ ...a, note: null, ok: false }));
+    setBusy("draft"); setAi((a) => ({ ...a, note: null, ok: false, why: "" }));
     const have = written.flatMap((q) => [q.bn, q.en]).map((x) => x.trim()).filter(Boolean).slice(0, 80);
     const r = await send<Omit<Form, "is_default"> & { dropped: number }>("/topic-draft", { title: ai.title, about: ai.about, count, have }, 150_000);
     setBusy(null);
     if (!r.ok) {
-      const why = r.detail.startsWith("ai_unavailable:") ? r.detail.split(":")[1] : "";
-      const note = why === "key" ? t("aiKey") : why === "quota" ? t("aiQuota") : why === "checks" ? t("aiChecks") : r.status === 503 || r.status === 0 ? t("aiBusy") : reason(r.status, r.detail);
-      setAi((a) => ({ ...a, note })); return;
+      const [, why = "", ...rest] = r.detail.startsWith("ai_unavailable:") ? r.detail.split(":") : [];
+      const msg = { key: "aiKey", quota: "aiQuota", quota_day: "aiQuotaDay", checks: "aiChecks" }[why] as "aiKey" | undefined;
+      const note = msg ? t(msg) : r.status === 503 || r.status === 0 ? t("aiBusy") : reason(r.status, r.detail);
+      setAi((a) => ({ ...a, note, why: rest.join(":") })); return;
     }
     const d = r.data;
     setF((o) => ({ ...o, title_bn: o.title_bn || d.title_bn, title_en: o.title_en || d.title_en, intro_bn: o.intro_bn || d.intro_bn, intro_en: o.intro_en || d.intro_en,
@@ -118,6 +119,7 @@ function Editor({ topic }: { topic: TopicFull | null }) {
           <p className="text-xs text-emerald-50/70">{t("aiNote")}</p>
         </form>}
         {ai.note && <p role="status" className={`mt-3 text-sm ${ai.ok ? "text-emerald-200" : "text-amber-200"}`}>{ai.note}</p>}
+        {ai.why && <p className="mt-1 text-xs text-white/50">{t("aiWhy")} {ai.why}</p>}
       </section>
 
       <section className="card space-y-5">

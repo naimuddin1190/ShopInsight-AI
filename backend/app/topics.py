@@ -433,31 +433,38 @@ def draft(body: DraftIn):
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"], http_options=types.HttpOptions(timeout=30_000))
     prompt = DRAFT.format(title=f"<topic>{body.title}</topic>", about=f"<about>{body.about or '-'}</about>",
                           have=f"<have>{' | '.join(have) or '-'}</have>", count=body.count)
-    d, why = None, "busy"
+    d, why, seen = None, "busy", []
     # A busy model answers 503 often; another model usually has room. Nothing is saved, so a failure costs only a retry.
-    # The whole try stays under about 100 s, because the website's proxy gives up at 120 s.
+    # Each model is tried once, and the whole try stays under about 100 s, because the website's proxy gives up at 120 s.
     first = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     start = time.monotonic()
-    for i, model in enumerate(dict.fromkeys([first, "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite"])):
+    for model in dict.fromkeys([first, "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite"]):
         if time.monotonic() - start > 65:
             break
-        if i:
-            time.sleep(1.5)
         try:
             resp = client.models.generate_content(model=model, contents=prompt, config=types.GenerateContentConfig(
                 response_mime_type="application/json", response_schema=_Draft, temperature=0.4))
             d = _Draft.model_validate_json(resp.text)
             break
         except Exception as e:  # the researcher can still write the questions by hand
-            code = getattr(e, "code", None)
-            log.warning("draft failed on %s: %s %s %s", model, type(e).__name__, code, str(e)[:160])
-            if code in (401, 403) or "API key" in str(e):
+            code, text = getattr(e, "code", None), str(e)
+            log.warning("draft failed on %s: %s %s %s", model, type(e).__name__, code, text[:300])
+            short = model.removeprefix("gemini-")
+            if code in (401, 403) or "API key" in text:
                 why = "key"
+                seen.append(f"{short} {code}")
                 break  # the key is wrong for every model
             if code == 429:
-                why = "quota"
+                per = "day" if "PerDay" in text else "minute" if "PerMinute" in text else ""
+                lim = re.search(r"limit: (\d+)", text)
+                seen.append(f"{short} 429 {per} {('limit ' + lim.group(1)) if lim else ''}".strip())
+                if why != "quota_day":
+                    why = "quota_day" if per == "day" else "quota"
+            else:
+                seen.append(f"{short} {code or type(e).__name__}")
     if d is None:
-        raise HTTPException(503, f"ai_unavailable:{why}")
+        # Only model names and error codes, for the admin to see what Google said; never the key or the prompt.
+        raise HTTPException(503, f"ai_unavailable:{why}:{' · '.join(seen)}")
     qs, dropped = check_draft(d, have, body.count)
     if not qs:
         raise HTTPException(503, "ai_unavailable:checks")
